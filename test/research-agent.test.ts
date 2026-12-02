@@ -35,9 +35,29 @@ test('the system prompt treats items and pages as data and asks for the JSON res
     assert.equal(researchAgentDefinition().system, RESEARCH_SYSTEM_PROMPT);
 });
 
-test('the environment is a cloud sandbox without open networking', () => {
+test('the environment has unrestricted networking, so web search and web fetch reach any site', () => {
     const { config } = researchEnvironmentDefinition();
     assert.equal(config.type, 'cloud');
-    assert.equal(config.networking.type, 'limited');
-    assert.deepEqual(config.networking.allowed_hosts, []);
+    // Under `limited` networking, allowed_hosts would also limit web_search and web_fetch.
+    assert.deepEqual(config.networking, { type: 'unrestricted' });
+});
+
+test('unrestricted networking goes with a toolset that runs nothing in the container', () => {
+    // The environment is only safe with open networking because the agent can't run code,
+    // use bash or touch files there: keep the two definitions from drifting apart.
+    assert.equal(researchEnvironmentDefinition().config.networking.type, 'unrestricted');
+    const definition: Record<string, unknown> = researchAgentDefinition();
+    assert.equal(definition.mcp_servers, undefined, 'no MCP servers');
+    const { tools } = researchAgentDefinition();
+    assert.equal(tools.length, 1, 'only the agent toolset');
+    const [toolset] = tools;
+    assert.equal(toolset.default_config.enabled, false, 'every tool is off unless listed');
+    assert.deepEqual(
+        toolset.configs.filter((c) => c.enabled).map((c) => c.name).sort(),
+        ['web_fetch', 'web_search']
+    );
+    assert.ok(
+        toolset.configs.every((c) => c.name === 'web_search' || c.name === 'web_fetch'),
+        'no other tool is configured'
+    );
 });

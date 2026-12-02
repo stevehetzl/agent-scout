@@ -44,8 +44,32 @@ const client = new Anthropic();
 try {
     let envResult;
     if (environmentId) {
-        envResult = await client.beta.environments.update(environmentId, environment);
-        console.log(`Updated environment ${envResult.id}.`);
+        // Brings an existing environment in line, networking included (e.g. one created with
+        // `limited` networking before #15, under which web search and web fetch found nothing).
+        try {
+            envResult = await client.beta.environments.update(environmentId, environment);
+        } catch (error) {
+            if (error?.errorCode === 'environment_update_disabled') {
+                console.error(
+                    `Environment ${environmentId} can't be updated (updates are turned off for this organization).\n` +
+                        'Create a new one instead: remove SCOUT_ENVIRONMENT_ID from .env.local, run this script\n' +
+                        'again, and put the new SCOUT_ENVIRONMENT_ID it prints in .env.local and in Vercel.'
+                );
+                process.exit(1);
+            }
+            throw error;
+        }
+        const networking = envResult.config?.networking?.type;
+        console.log(`Updated environment ${envResult.id} (networking: ${networking ?? 'unknown'}).`);
+        if (networking !== environment.config.networking.type) {
+            console.error(
+                `Environment ${envResult.id} still has ${networking ?? 'unknown'} networking, not ` +
+                    `${environment.config.networking.type}: web search and web fetch may find nothing.\n` +
+                    'Create a new one: remove SCOUT_ENVIRONMENT_ID from .env.local, run this script again, and put\n' +
+                    'the new SCOUT_ENVIRONMENT_ID it prints in .env.local and in Vercel.'
+            );
+            process.exit(1);
+        }
     } else {
         envResult = await client.beta.environments.create(environment);
         console.log(`Created environment ${envResult.id}.`);
