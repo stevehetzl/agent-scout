@@ -154,7 +154,8 @@ test('a create that gets a 5xx is not sent again', async () => {
     await assert.rejects(client(fetch).insert('scout_items', [{ input: 'a' }]), {
         name: 'InvokeDBError',
         status: 504,
-        saved: 0
+        saved: 0,
+        unsure: true
     });
     assert.equal(calls.length, 1);
 });
@@ -165,9 +166,35 @@ test('a failed insert says how many rows were saved', async () => {
     await assert.rejects(client(fetch).insert('scout_items', rows), {
         name: 'InvokeDBError',
         status: 400,
-        saved: 100
+        saved: 100,
+        unsure: false
     });
     assert.equal(calls.length, 2);
+});
+
+test('an insert whose batch got no answer may have saved it', async () => {
+    const no_answer = () => {
+        throw new TypeError('fetch failed');
+    };
+    const { fetch } = fake_fetch([json({}), no_answer]);
+    const rows = Array.from({ length: 150 }, (_, i) => ({ input: `item ${i}` }));
+    await assert.rejects(client(fetch).insert('scout_items', rows), {
+        name: 'InvokeDBError',
+        status: undefined,
+        saved: 100,
+        unsure: true
+    });
+});
+
+test('an insert still refused with 429 after the retries was not saved', async () => {
+    const { fetch, calls } = fake_fetch([json({}, 429), json({}, 429), json({}, 429), json({}, 429)]);
+    await assert.rejects(client(fetch).insert('scout_items', [{ input: 'a' }]), {
+        name: 'InvokeDBError',
+        status: 429,
+        saved: 0,
+        unsure: false
+    });
+    assert.equal(calls.length, 4);
 });
 
 test('retry_after_ms falls back to the attempt number', () => {

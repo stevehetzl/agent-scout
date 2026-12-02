@@ -27,15 +27,21 @@ export class InvokeDBError extends Error {
     readonly status: number | undefined;
     /** For a failed `insert`: how many rows (the first ones, in order) were saved before it failed. */
     readonly saved: number;
+    /**
+     * For a failed `insert`: true when the failed batch may have been written anyway (a 5xx or
+     * no answer at all), so rows after `saved` may or may not be in the table.
+     */
+    readonly unsure: boolean;
 
     constructor(
         message: string,
-        options: { status?: number; cause?: unknown; saved?: number } = {}
+        options: { status?: number; cause?: unknown; saved?: number; unsure?: boolean } = {}
     ) {
         super(message, { cause: options.cause });
         this.name = 'InvokeDBError';
         this.status = options.status;
         this.saved = options.saved ?? 0;
+        this.unsure = options.unsure ?? false;
     }
 }
 
@@ -117,7 +123,9 @@ export class InvokeDB {
 
     /**
      * Writes rows in batches, in order. If a batch fails, the InvokeDBError's `saved` says how
-     * many rows the earlier batches saved, so the caller doesn't write them again.
+     * many rows the earlier batches saved, so the caller doesn't write them again. Its `unsure` is
+     * true when the failed batch got a 5xx or no answer: it may have been written all the same.
+     * Only a 4xx (including 429) means the failed batch was not saved.
      */
     async insert(table: string, rows: Record<string, unknown>[]): Promise<void> {
         for (let i = 0; i < rows.length; i += PAGE) {
@@ -125,7 +133,8 @@ export class InvokeDB {
                 await this.call('POST', 'create', table, rows.slice(i, i + PAGE).map(drop_nulls));
             } catch (e) {
                 if (!(e instanceof InvokeDBError)) throw e;
-                throw new InvokeDBError(e.message, { status: e.status, cause: e, saved: i });
+                const unsure = e.status === undefined || e.status >= 500;
+                throw new InvokeDBError(e.message, { status: e.status, cause: e, saved: i, unsure });
             }
         }
     }

@@ -52,6 +52,22 @@ export async function add_items_action(
     } catch (e) {
         log_failure('add items', e);
         const saved = e instanceof InvokeDBError ? e.saved : 0;
+        if (e instanceof InvokeDBError && e.unsure) {
+            // The failed batch may have been written anyway (a 5xx or no answer), so its lines
+            // aren't presented as unsaved: the user checks the list before adding them again.
+            refresh();
+            const done =
+                saved > 0
+                    ? `Added ${saved} of ${checked.value.length} items. The database didn't confirm the rest`
+                    : "The database didn't confirm the items";
+            return {
+                errors: [
+                    `${done}: some or all of them may have been saved anyway. ` +
+                        'Check the list before adding the lines below again.'
+                ],
+                values: { items: checked.value.slice(saved).join('\n') }
+            };
+        }
         if (saved > 0) {
             // Give back only the lines that weren't saved, so trying again adds none twice.
             refresh();
