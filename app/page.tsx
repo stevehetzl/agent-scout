@@ -2,28 +2,38 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { NewListForm } from './forms';
-import { get_lists } from '@/lib/data';
+import { get_lists, type ListSummary } from '@/lib/data';
 import { ITEM_STATUSES } from '@/lib/lists';
 import { TAGLINE } from '@/lib/product';
+import { require_user } from '@/lib/session';
 
 export default function Home() {
     return (
         <main>
             <h1>agent-scout</h1>
             <p className="muted">{TAGLINE}</p>
-            <h2>Lists</h2>
-            <Suspense fallback={<p className="muted">Loading the lists…</p>}>
-                <Lists />
+            <Suspense fallback={<p className="muted">Loading your lists…</p>}>
+                <YourLists />
             </Suspense>
-            <h2>New list</h2>
-            <NewListForm />
         </main>
     );
 }
 
-async function Lists() {
+async function YourLists() {
     await connection(); // read the lists at request time, never during the build
-    const lists = await get_lists();
+    const user = await require_user();
+    const lists = await get_lists(user.id);
+    return (
+        <>
+            <h2>Lists</h2>
+            <Lists lists={lists} />
+            <h2>New list</h2>
+            <NewListForm />
+        </>
+    );
+}
+
+function Lists({ lists }: { lists: ListSummary[] }) {
     if (!lists.length) return <p className="muted">No lists yet: make one below.</p>;
     return (
         <table>

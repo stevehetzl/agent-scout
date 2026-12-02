@@ -4,6 +4,7 @@ import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { AddItemsForm } from '../../forms';
 import { get_items, get_list } from '@/lib/data';
+import { require_user } from '@/lib/session';
 
 export default function ListPage({ params }: PageProps<'/lists/[id]'>) {
     return (
@@ -21,8 +22,11 @@ export default function ListPage({ params }: PageProps<'/lists/[id]'>) {
 async function ListView({ params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
     await connection();
-    const [list, items] = await Promise.all([get_list(id), get_items(id)]);
+    const user = await require_user();
+    // Another user's list is a 404, the same as one that doesn't exist
+    const list = await get_list(id, user.id);
     if (!list) notFound();
+    const items = await get_items(list);
     return (
         <>
             <h1>{list.name}</h1>

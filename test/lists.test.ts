@@ -103,7 +103,7 @@ test('items are counted by status, unknown as new', () => {
     );
 });
 
-test('the schema has the three tables the app uses', () => {
+test('the schema has the tables the app uses', () => {
     const names = TABLES.map(t => t.name);
     assert.deepEqual(names, Object.values(TABLE));
     for (const t of TABLES) {
@@ -113,4 +113,11 @@ test('the schema has the three tables the app uses', () => {
     }
     const items = TABLES.find(t => t.name === 'scout_items');
     assert.equal(items?.columns.find(c => c.name === 'cost_usd')?.type, 'number');
+    const lists = TABLES.find(t => t.name === 'scout_lists');
+    assert.equal(lists?.columns.find(c => c.name === 'user_id')?.type, 'string');
+    const users = TABLES.find(t => t.name === 'scout_users');
+    assert.deepEqual(
+        users?.columns.map(c => `${c.name}:${c.type}`),
+        ['github_id:number', 'login:string', 'created_at:date']
+    );
 });
