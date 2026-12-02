@@ -159,6 +159,15 @@ button:disabled {
     border-color: #c62828;
 }
 
+.confidence {
+    font-size: 0.85rem;
+    opacity: 0.75;
+}
+
+.confidence-low {
+    font-style: italic;
+}
+
 blockquote {
     margin: 0.35rem 0 0.35rem 1rem;
     color: var(--muted);

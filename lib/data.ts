@@ -9,12 +9,15 @@ import {
     type ItemStatus,
     type ListInput
 } from './lists.ts';
+import type { Finding as ResultFinding } from './findings.ts';
 import { TABLE } from './schema.ts';
 
 // Reading and writing lists, items and findings in InvokeDB, for the pages and server actions.
 // get_lists, get_list and get_item take the signed-in user's id and return nothing (no rows or
 // null) for a list that isn't theirs. get_items, add_items and get_findings take the list or item
-// those returned, so a page or action can't reach another user's lists by id.
+// those returned, so a page or action can't reach another user's lists by id. The research
+// functions at the end (for lib/research.ts) take no user: the webhook's item id comes from the
+// metadata of a session the app created, never from a request.
 
 export type List = {
     id: string;
@@ -33,6 +36,9 @@ export type Item = {
     summary: string;
     answers: Record<string, unknown>;
     error: string;
+    /** The Managed Agents session researching (or that researched) the item; '' before one starts. */
+    session_id: string;
+    cost_usd: number | null;
     created_at: string;
 };
 export type Finding = {
@@ -66,6 +72,9 @@ function to_item(row: Row): Item {
         summary: str(row.summary),
         answers: parse_answers(row.answers),
         error: str(row.error),
+        session_id: str(row.session_id),
+        cost_usd:
+            typeof row.cost_usd === 'number' && Number.isFinite(row.cost_usd) ? row.cost_usd : null,
         created_at: str(row.created_at)
     };
 }
@@ -213,4 +222,94 @@ export async function upsert_user(
         await client.update(TABLE.users, [{ _id: row._id, login: user.login }]);
     }
     return row._id;
+}
+
+/** Up to `limit` of a list's items still `new`, oldest first: the next ones to research. */
+export async function get_new_items(
+    list: Pick<List, 'id'>,
+    limit: number,
+    client: InvokeDB = db()
+): Promise<Item[]> {
+    const rows = await client.query_all(TABLE.items, {
+        filters: [
+            { column: 'list_id', op: 'eq', value: list.id },
+            { column: 'status', op: 'eq', value: 'new' }
+        ],
+        sort: [{ column: 'created_at', dir: 'asc' }]
+    });
+    // The filter is the database's; the check is ours
+    return rows
+        .map(to_item)
+        .filter(item => item.list_id === list.id && item.status === 'new')
+        .slice(0, limit);
+}
+
+/** An item and its list by the item's id, for research: no user check (see the top of the file). */
+export async function get_item_for_research(
+    id: string,
+    client: InvokeDB = db()
+): Promise<{ item: Item; list: List | null } | null> {
+    if (!id) return null;
+    const [row] = await client.query_all(TABLE.items, { filters: by_id(id) });
+    if (!row || row._id !== id) return null;
+    const item = to_item(row);
+    const [list_row] = item.list_id
+        ? await client.query_all(TABLE.lists, { filters: by_id(item.list_id) })
+        : [];
+    return { item, list: list_row ? to_list(list_row) : null };
+}
+
+export type ItemChanges = Partial<{
+    status: ItemStatus;
+    session_id: string;
+    summary: string;
+    answers: Record<string, unknown>;
+    cost_usd: number;
+    error: string;
+}>;
+
+/** Changes an item's research columns (answers as JSON text) and its updated_at. */
+export async function update_item(
+    id: string,
+    changes: ItemChanges,
+    client: InvokeDB = db()
+): Promise<void> {
+    const { answers, ...rest } = changes;
+    await client.update(TABLE.items, [
+        {
+            _id: id,
+            ...rest,
+            ...(answers === undefined ? {} : { answers: JSON.stringify(answers) }),
+            updated_at: new Date().toISOString()
+        }
+    ]);
+}
+
+/**
+ * Makes `findings` the item's findings. Any it already has (left by an earlier delivery that
+ * failed half-way) are deleted first, so saving the same result twice never doubles them.
+ */
+export async function replace_findings(
+    item: Pick<Item, 'id'>,
+    findings: ResultFinding[],
+    client: InvokeDB = db()
+): Promise<void> {
+    const old = await client.query_all(TABLE.findings, {
+        filters: [{ column: 'item_id', op: 'eq', value: item.id }]
+    });
+    const ids = old.filter(row => row.item_id === item.id).map(row => row._id);
+    if (ids.length) await client.delete(TABLE.findings, ids);
+    const now = new Date().toISOString();
+    await client.insert(
+        TABLE.findings,
+        findings.map(f => ({
+            item_id: item.id,
+            claim: f.claim,
+            source_url: f.source_url,
+            source_title: f.source_title,
+            quote: f.quote,
+            confidence: f.confidence,
+            created_at: now
+        }))
+    );
 }

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { get_findings, get_item } from '@/lib/data';
+import { console_session_url } from '@/lib/research-session';
 import { require_user } from '@/lib/session';
 
 export default function ItemPage({ params }: PageProps<'/items/[id]'>) {
@@ -34,20 +35,44 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
                 <span className={`status status-${item.status}`}>{item.status}</span>
             </p>
             {item.error && <p className="errors">{item.error}</p>}
+            {item.status === 'failed' && item.session_id && (
+                <p>
+                    <a href={console_session_url(item.session_id)} rel="noopener noreferrer">
+                        The session in the Console
+                    </a>
+                </p>
+            )}
+            {item.cost_usd !== null && (
+                <p className="muted">Research cost: ${item.cost_usd.toFixed(2)} (list price)</p>
+            )}
             <h2>Summary</h2>
-            <p className={item.summary ? 'pre' : 'muted'}>{item.summary || 'Not researched yet.'}</p>
+            <p className={item.summary ? 'pre' : 'muted'}>
+                {item.summary || (item.status === 'researching' ? 'Being researched…' : 'Not researched yet.')}
+            </p>
             <h2>Answers</h2>
             {answers.length === 0 ? (
                 <p className="muted">None yet.</p>
             ) : (
-                <dl>
-                    {answers.map(([name, value]) => (
-                        <div key={name}>
-                            <dt>{name}</dt>
-                            <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
-                        </div>
-                    ))}
-                </dl>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Field</th>
+                            <th>Answer</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {answers.map(([name, value]) => (
+                            <tr key={name}>
+                                <td>
+                                    <strong>{name}</strong>
+                                </td>
+                                <td className={value === null ? 'muted' : undefined}>
+                                    {answer_text(value)}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
             )}
             <h2>Findings</h2>
             {findings.length === 0 ? (
@@ -56,12 +81,17 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
                 <ul>
                     {findings.map(f => (
                         <li key={f.id}>
-                            {f.claim} <span className="muted">({f.confidence})</span>
+                            {f.claim}{' '}
+                            <span className={`confidence confidence-${f.confidence}`}>
+                                {f.confidence} confidence
+                            </span>
                             {f.quote && <blockquote>{f.quote}</blockquote>}
-                            {safe_url(f.source_url) && (
+                            {safe_url(f.source_url) ? (
                                 <a href={safe_url(f.source_url)} rel="noopener noreferrer nofollow">
                                     {f.source_title || f.source_url}
                                 </a>
+                            ) : (
+                                f.source_title && <span className="muted">{f.source_title}</span>
                             )}
                         </li>
                     ))}
@@ -69,6 +99,12 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
             )}
         </>
     );
+}
+
+function answer_text(value: unknown): string {
+    if (value === null || value === undefined) return 'Not found';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
 /** Only http(s) links from findings are shown: a source URL comes from the web. */

@@ -75,6 +75,29 @@ environment variables. Later runs update both to the current definition (the age
 version). Run it again after changing `lib/research-agent.ts` or `lib/findings.ts`. CI never
 runs it.
 
+## Research and the webhook
+
+Adding items to a list starts a research session for each new one (at most 10 per request; the
+rest stay `new` and the list page's **Research** button starts the next 10). Each session has a
+budget of `SCOUT_ITEM_BUDGET_USD` dollars at list price (default 1.00). The app returns at once:
+Anthropic's webhook says when a session is done, and the app saves the summary, the answers and
+the findings (`done`), or the reason it didn't work (`failed`, with a link to the session in the
+Console).
+
+Register the webhook once per deployment:
+
+1. In the Console, **Manage → Webhooks → Add endpoint**, in the agent-scout workspace.
+2. URL: `https://<host>/api/anthropic/webhook`.
+3. Event: `session.status_idled` (add `session.status_terminated` too, so a session that ends
+   with an error marks its item `failed` rather than leaving it `researching`).
+4. Copy the signing secret (`whsec_...`) into `ANTHROPIC_WEBHOOK_SIGNING_KEY` (in `.env.local`
+   and the Vercel project) and redeploy.
+
+Every delivery is verified with its signature; one with a bad signature gets a 400. A delivery
+for an item that is already `done` or `failed` changes nothing, so a repeated event never saves
+findings twice. Local development can't receive the webhook unless the dev server is reachable
+from the internet (a tunnel); without it, items stay `researching`.
+
 ## Built by agents
 
 Issues are worked by Claude through [agent-pipeline](https://github.com/stevehetzl/agent-pipeline):

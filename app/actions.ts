@@ -2,9 +2,10 @@
 
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { add_items, create_list, get_list } from '@/lib/data';
+import { add_items, create_list, get_list, type List } from '@/lib/data';
 import { InvokeDBError } from '@/lib/invokedb';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
+import { start_next_batch } from '@/lib/research';
 import { end_session, require_user } from '@/lib/session';
 
 // Every action that touches lists starts with require_user(): an action is a public endpoint,
@@ -65,9 +66,10 @@ export async function add_items_action(
     const values = { items: text(form, 'items') };
     const checked = parse_item_lines(values.items);
     if (!checked.ok) return { errors: checked.errors, values };
+    let list: List | null;
     try {
         // Another user's list reads as missing, the same as one that doesn't exist
-        const list = await get_list(list_id, user.id);
+        list = await get_list(list_id, user.id);
         if (!list) return { errors: ['That list no longer exists.'], values };
         await add_items(list, checked.value);
     } catch (e) {
@@ -102,9 +104,47 @@ export async function add_items_action(
         }
         return { errors: [SAVE_FAILED], values };
     }
-    refresh();
     const n = checked.value.length;
-    return { errors: [], message: `Added ${n} item${n === 1 ? '' : 's'}.` };
+    const added = `Added ${n} item${n === 1 ? '' : 's'}.`;
+    const research = await research_next(list);
+    refresh();
+    return { errors: [], message: `${added} ${research}` };
+}
+
+/** Starts the list's next batch of new items; what happened, in a sentence. Never throws. */
+async function research_next(list: List): Promise<string> {
+    try {
+        const { started, waiting } = await start_next_batch(list);
+        const parts = [];
+        if (started > 0) parts.push(`Started researching ${started} item${started === 1 ? '' : 's'}.`);
+        if (waiting > 0) {
+            parts.push(
+                started > 0
+                    ? 'More are waiting: press Research to start the next ones.'
+                    : 'The research could not be started. Press Research to try again.'
+            );
+        }
+        return parts.join(' ');
+    } catch (e) {
+        log_failure('start research', e);
+        return 'The research could not be started. Press Research to try again.';
+    }
+}
+
+/** The Research button: starts the next batch of the list's new items. */
+export async function research_action(list_id: string): Promise<FormState> {
+    const user = await require_user();
+    let list: List | null;
+    try {
+        list = await get_list(list_id, user.id);
+    } catch (e) {
+        log_failure('research', e);
+        return { errors: [SAVE_FAILED] };
+    }
+    if (!list) return { errors: ['That list no longer exists.'] };
+    const message = await research_next(list);
+    refresh();
+    return { errors: [], message: message || 'No new items to research.' };
 }
 
 export async function sign_out_action(): Promise<void> {

@@ -2,8 +2,9 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
-import { AddItemsForm } from '../../forms';
+import { AddItemsForm, ResearchButton } from '../../forms';
 import { get_items, get_list } from '@/lib/data';
+import { console_session_url } from '@/lib/research-session';
 import { require_user } from '@/lib/session';
 
 export default function ListPage({ params }: PageProps<'/lists/[id]'>) {
@@ -27,6 +28,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     const list = await get_list(id, user.id);
     if (!list) notFound();
     const items = await get_items(list);
+    const waiting = items.filter(item => item.status === 'new').length;
     return (
         <>
             <h1>{list.name}</h1>
@@ -48,6 +50,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
             <h2>Add items</h2>
             <AddItemsForm list_id={list.id} />
             <h2>Items ({items.length})</h2>
+            {waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />}
             {items.length === 0 ? (
                 <p className="muted">No items yet.</p>
             ) : (
@@ -68,7 +71,26 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                                 <td>
                                     <span className={`status status-${item.status}`}>{item.status}</span>
                                 </td>
-                                <td className="muted">{item.summary || '–'}</td>
+                                <td className="muted">
+                                    {item.status === 'failed' ? (
+                                        <>
+                                            {item.error || 'The research failed.'}
+                                            {item.session_id && (
+                                                <>
+                                                    {' '}
+                                                    <a
+                                                        href={console_session_url(item.session_id)}
+                                                        rel="noopener noreferrer"
+                                                    >
+                                                        The session in the Console
+                                                    </a>
+                                                </>
+                                            )}
+                                        </>
+                                    ) : (
+                                        item.summary || '–'
+                                    )}
+                                </td>
                             </tr>
                         ))}
                     </tbody>
