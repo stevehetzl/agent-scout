@@ -50,9 +50,18 @@ export function researchAgentDefinition() {
 }
 
 /**
- * The body of `client.beta.environments.create`: a cloud container with no outbound network of
- * its own. The agent can't run code or touch files in it; web search and web fetch are the only
- * tools.
+ * The body of `client.beta.environments.create` (and of `update`): a cloud container with
+ * `unrestricted` networking.
+ *
+ * Why unrestricted: under `limited` networking, `allowed_hosts` also limits the toolset's
+ * `web_search` and `web_fetch` (which run on Anthropic's servers): `web_fetch` errors for any host
+ * not listed and `web_search` drops results from unlisted hosts. Research has to reach any site,
+ * so no list of hosts can be known in advance, and an empty list would make every session find
+ * nothing.
+ *
+ * Why that is still safe: the agent's toolset (RESEARCH_AGENT_TOOLS) turns off every tool but
+ * `web_search` and `web_fetch`: no bash, no file or code tools, no MCP servers. Nothing runs in
+ * the container, so nothing in it uses the network.
  */
 export function researchEnvironmentDefinition() {
     return {
@@ -60,7 +69,7 @@ export function researchEnvironmentDefinition() {
         description: 'Sandbox for the agent-scout research agent (web search and web fetch only).',
         config: {
             type: 'cloud',
-            networking: { type: 'limited', allowed_hosts: [], allow_mcp_servers: false, allow_package_managers: false }
+            networking: { type: 'unrestricted' }
         }
     } satisfies EnvironmentCreateParams;
 }
