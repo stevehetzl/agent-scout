@@ -1,0 +1,31 @@
+{
+    "name": "agent-scout",
+    "version": "0.1.0",
+    "private": true,
+    "description": "AI research on autopilot: give it a list of things to research, and it brings back the findings.",
+    "engines": {
+        "node": ">=22.18"
+    },
+    "scripts": {
+        "dev": "next dev",
+        "build": "next build",
+        "start": "next start",
+        "lint": "eslint",
+        "typecheck": "next typegen && tsc --noEmit",
+        "test": "node --test \"test/**/*.test.ts\""
+    },
+    "dependencies": {
+        "next": "16.4.6",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "server-only": "^0.0.1"
+    },
+    "devDependencies": {
+        "@types/node": "^22",
+        "@types/react": "^19",
+        "@types/react-dom": "^19",
+        "eslint": "^9",
+        "eslint-config-next": "16.4.6",
+        "typescript": "^5"
+    }
+}
