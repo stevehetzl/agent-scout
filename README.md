@@ -21,6 +21,23 @@ npm run dev                  # http://localhost:3000
 
 Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
+## Set up the research agent
+
+The research runs on Claude Managed Agents: one agent and one cloud environment, created once
+and then updated. The definition (model, system prompt, tools: web search and web fetch only) is
+in `lib/research-agent.ts`; the result format is in `lib/findings.ts`.
+
+```sh
+npm run setup-agent -- --dry-run   # print what it would send; calls nothing
+npm run setup-agent                # create or update (needs ANTHROPIC_API_KEY in .env.local)
+```
+
+The first run (no `SCOUT_AGENT_ID` / `SCOUT_ENVIRONMENT_ID`) creates the agent and the
+environment and prints their ids: put them in `.env.local` and in the Vercel project's
+environment variables. Later runs update both to the current definition (the agent gets a new
+version). Run it again after changing `lib/research-agent.ts` or `lib/findings.ts`. CI never
+runs it.
+
 ## Built by agents
 
 Issues are worked by Claude through [agent-pipeline](https://github.com/stevehetzl/agent-pipeline):
