@@ -1,8 +1,10 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import {
     get_item_for_research,
     get_new_items,
+    get_spend_rows,
     replace_findings,
     update_item,
     type Item,
@@ -10,10 +12,14 @@ import {
 } from './data.ts';
 import { db, type InvokeDB } from './invokedb.ts';
 import {
+    budget_usd,
     build_research_message,
     MAX_STARTS_PER_REQUEST,
+    month_spend_usd,
+    monthly_cap_usd,
     OUTCOME_EVENT_TYPES,
     session_budget,
+    starts_within_cap,
     session_outcome,
     type SessionEvent,
     type SessionInfo
@@ -72,10 +78,32 @@ function why(e: unknown): string {
 }
 
 /**
+ * What an item's session_id holds between being claimed and its session being made. The webhook
+ * treats it like no session id at all (the session may have started and failed to save its id).
+ */
+export const CLAIM_PREFIX = 'claim:';
+
+/**
+ * Claims a `new` item for one request: reads it, writes `researching` with a claim token of its
+ * own, and reads it again. Two requests that both get here write in turn, and only the one whose
+ * token is still there goes on. InvokeDB has no conditional update, so this narrows the window for
+ * a double start to two requests reading and writing within the same moment; it can't close it.
+ */
+async function claim(item_id: string, db: InvokeDB): Promise<boolean> {
+    const before = await get_item_for_research(item_id, db);
+    if (!before || before.item.status !== 'new') return false;
+    const token = CLAIM_PREFIX + randomUUID();
+    await update_item(item_id, { status: 'researching', session_id: token, error: '' }, db);
+    const after = await get_item_for_research(item_id, db);
+    return after?.item.status === 'researching' && after.item.session_id === token;
+}
+
+/**
  * Starts researching one item of `list`: a session on SCOUT_AGENT_ID / SCOUT_ENVIRONMENT_ID with a
  * budget, the item's id in its metadata and one user message (the item text delimited, as data).
- * The item is marked `researching` before the session is made, so a second request doesn't pick
- * it up too; if the session can't be made it goes back to `new` with the reason. True if started.
+ * The item is claimed (`researching`) before the session is made, so a second request doesn't
+ * start it too; if the session can't be made it goes back to `new` with the reason. True if
+ * started. The monthly cap is start_next_batch's: call that, not this, to start research.
  */
 export async function start_research(
     item: Pick<Item, 'id' | 'input'>,
@@ -91,7 +119,7 @@ export async function start_research(
     }
     const budget = session_budget(env.SCOUT_ITEM_BUDGET_USD);
 
-    await update_item(item.id, { status: 'researching', session_id: '', error: '' }, db);
+    if (!(await claim(item.id, db))) return false; // another request has it
     let session_id: string;
     try {
         const session = await client.beta.sessions.create({
@@ -126,23 +154,37 @@ export async function start_research(
 }
 
 /**
- * Starts the next of a list's `new` items, oldest first, at most MAX_STARTS_PER_REQUEST. Returns
- * how many started and how many are still waiting after them.
+ * Starts the next of a list's `new` items, oldest first, at most MAX_STARTS_PER_REQUEST, and only
+ * as many as fit under the monthly cap (SCOUT_MONTHLY_CAP_USD): this month's costs plus a full
+ * budget for every session still running and every one about to start. Returns how many started,
+ * how many are still waiting after them, and whether the cap held any back.
  */
 export async function start_next_batch(
     list: Pick<List, 'id' | 'brief' | 'fields'>,
     given: ResearchDeps = {}
-): Promise<{ started: number; waiting: number }> {
+): Promise<{ started: number; waiting: number; capped: boolean }> {
     const d = deps(given);
+    const per_item = budget_usd(session_budget(d.env.SCOUT_ITEM_BUDGET_USD));
+    const cap = monthly_cap_usd(d.env.SCOUT_MONTHLY_CAP_USD);
     const batch = await get_new_items(list, MAX_STARTS_PER_REQUEST + 1, d.db);
-    const now = batch.slice(0, MAX_STARTS_PER_REQUEST);
+    const wanted = Math.min(batch.length, MAX_STARTS_PER_REQUEST);
+    const spent = month_spend_usd(await get_spend_rows(d.db), per_item, new Date());
+    const allowed = starts_within_cap(spent, cap, per_item, wanted);
+    const capped = allowed < wanted;
+    if (capped) {
+        console.error(
+            `research: monthly cap of $${cap} reached ($${spent.toFixed(2)} spent or reserved); ` +
+                `starting ${allowed} of ${wanted}`
+        );
+    }
+    const now = batch.slice(0, allowed);
     const results = await Promise.allSettled(now.map(item => start_research(item, list, d)));
     let started = 0;
     for (const r of results) {
         if (r.status === 'fulfilled' && r.value) started++;
         else if (r.status === 'rejected') console.error('research:', why(r.reason));
     }
-    return { started, waiting: batch.length - started };
+    return { started, waiting: batch.length - started, capped };
 }
 
 /** What handle_session_event did, for the response and the tests. */
@@ -176,7 +218,8 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
     if (item.status === 'done' || item.status === 'failed') return 'duplicate';
     // An item that went back to `new`, or that a later session researches, isn't this session's
     if (item.status !== 'researching') return 'ignored';
-    if (item.session_id && item.session_id !== session.id) return 'ignored';
+    const known = item.session_id && !item.session_id.startsWith(CLAIM_PREFIX);
+    if (known && item.session_id !== session.id) return 'ignored';
 
     const events: SessionEvent[] = [];
     for await (const e of client.beta.sessions.events.list(session.id, {

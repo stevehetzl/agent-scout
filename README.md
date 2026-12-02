@@ -79,7 +79,9 @@ runs it.
 
 Adding items to a list starts a research session for each new one (at most 10 per request; the
 rest stay `new` and the list page's **Research** button starts the next 10). Each session has a
-budget of `SCOUT_ITEM_BUDGET_USD` dollars at list price (default 1.00). The app returns at once:
+budget of `SCOUT_ITEM_BUDGET_USD` dollars at list price (default 1.00), and no session starts once
+this month's research (the costs of finished items plus a full budget for each one still running)
+would pass `SCOUT_MONTHLY_CAP_USD` (default 50). The app returns at once:
 Anthropic's webhook says when a session is done, and the app saves the summary, the answers and
 the findings (`done`), or the reason it didn't work (`failed`, with a link to the session in the
 Console).

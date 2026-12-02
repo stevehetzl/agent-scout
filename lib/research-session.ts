@@ -69,6 +69,59 @@ export function session_budget(value: string | undefined) {
     return { type: 'limit' as const, max_list_cost: { amount: String(cents), currency: 'USD' as const } };
 }
 
+/** The session budget in dollars (what one started session may still spend). */
+export function budget_usd(budget: ReturnType<typeof session_budget>): number {
+    return Number(budget.max_list_cost.amount) / 100;
+}
+
+export const DEFAULT_MONTHLY_CAP_USD = 50;
+
+/**
+ * The most the app's research may spend in a calendar month (UTC), in dollars, from
+ * SCOUT_MONTHLY_CAP_USD. Empty means the default; anything that isn't a positive amount throws, so
+ * no session starts under a cap nobody meant.
+ */
+export function monthly_cap_usd(value: string | undefined): number {
+    const text = value?.trim() ?? '';
+    const dollars = text === '' ? DEFAULT_MONTHLY_CAP_USD : Number(text);
+    if (!Number.isFinite(dollars) || dollars <= 0) {
+        throw new Error('SCOUT_MONTHLY_CAP_USD must be an amount in dollars above 0');
+    }
+    return dollars;
+}
+
+/** The bits of an item the monthly spend is worked out from. */
+export type SpendRow = { status: string; cost_usd: number | null; updated_at: string };
+
+/**
+ * What research has spent this calendar month (UTC), counting what it may still spend: the cost of
+ * every item that finished this month, plus a full session budget for every item still
+ * `researching` (its session may spend up to that before the webhook reports its cost).
+ */
+export function month_spend_usd(rows: SpendRow[], item_budget_usd: number, now: Date): number {
+    const month = now.toISOString().slice(0, 7); // YYYY-MM
+    let spent = 0;
+    for (const row of rows) {
+        if (row.status === 'researching') spent += item_budget_usd;
+        else if (row.cost_usd !== null && row.updated_at.slice(0, 7) === month) spent += row.cost_usd;
+    }
+    return spent;
+}
+
+/** How many of `wanted` sessions may start without the month's spend passing the cap. */
+export function starts_within_cap(
+    spent_usd: number,
+    cap_usd: number,
+    item_budget_usd: number,
+    wanted: number
+): number {
+    // Work in cents, so 0.1 + 0.2 doesn't keep a session from starting
+    const room = Math.round(cap_usd * 100) - Math.round(spent_usd * 100);
+    const each = Math.round(item_budget_usd * 100);
+    if (room <= 0 || each <= 0) return 0;
+    return Math.max(0, Math.min(wanted, Math.floor(room / each)));
+}
+
 /** The bits of a session this module reads. */
 export type SessionInfo = {
     id: string;

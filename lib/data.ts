@@ -10,6 +10,7 @@ import {
     type ListInput
 } from './lists.ts';
 import type { Finding as ResultFinding } from './findings.ts';
+import type { SpendRow } from './research-session.ts';
 import { TABLE } from './schema.ts';
 
 // Reading and writing lists, items and findings in InvokeDB, for the pages and server actions.
@@ -286,30 +287,79 @@ export async function update_item(
 }
 
 /**
- * Makes `findings` the item's findings. Any it already has (left by an earlier delivery that
- * failed half-way) are deleted first, so saving the same result twice never doubles them.
+ * Every item's status, cost and last change, across all users: what the monthly spending cap
+ * (lib/research.ts) is checked against, since the cap is the app's, not one user's.
+ */
+export async function get_spend_rows(client: InvokeDB = db()): Promise<SpendRow[]> {
+    const rows = await client.query_all(TABLE.items, { fields: ['status', 'cost_usd', 'updated_at'] });
+    return rows.map(row => ({
+        status: str(row.status),
+        cost_usd:
+            typeof row.cost_usd === 'number' && Number.isFinite(row.cost_usd) ? row.cost_usd : null,
+        updated_at: str(row.updated_at)
+    }));
+}
+
+/** What makes two finding rows the same finding. */
+function finding_key(f: ResultFinding | Row): string {
+    return JSON.stringify([
+        str(f.claim),
+        str(f.source_url),
+        str(f.source_title),
+        str(f.quote),
+        str(f.confidence)
+    ]);
+}
+
+/**
+ * Makes `findings` the item's findings, safely when two deliveries of the same session's result
+ * run at once (InvokeDB has no conditional writes, so they can't be kept apart):
+ * 1. rows that aren't one of `findings` (left from something else) are deleted;
+ * 2. only the findings the item doesn't have yet are inserted;
+ * 3. the rows are read again and, for each finding, every copy but the one with the smallest
+ *    `_id` is deleted. Every writer keeps that same row, so it is never deleted, and the last
+ *    writer to read sees all the inserts: whatever the interleaving, each finding ends up once.
  */
 export async function replace_findings(
     item: Pick<Item, 'id'>,
     findings: ResultFinding[],
     client: InvokeDB = db()
 ): Promise<void> {
-    const old = await client.query_all(TABLE.findings, {
-        filters: [{ column: 'item_id', op: 'eq', value: item.id }]
-    });
-    const ids = old.filter(row => row.item_id === item.id).map(row => row._id);
-    if (ids.length) await client.delete(TABLE.findings, ids);
+    const mine = async () =>
+        (
+            await client.query_all(TABLE.findings, {
+                filters: [{ column: 'item_id', op: 'eq', value: item.id }]
+            })
+        ).filter(row => row.item_id === item.id);
+    const wanted = new Map(findings.map(f => [finding_key(f), f]));
+
+    const old = await mine();
+    const stale = old.filter(row => !wanted.has(finding_key(row))).map(row => row._id);
+    if (stale.length) await client.delete(TABLE.findings, stale);
+    const have = new Set(old.map(finding_key));
     const now = new Date().toISOString();
-    await client.insert(
-        TABLE.findings,
-        findings.map(f => ({
-            item_id: item.id,
-            claim: f.claim,
-            source_url: f.source_url,
-            source_title: f.source_title,
-            quote: f.quote,
-            confidence: f.confidence,
-            created_at: now
-        }))
-    );
+    const missing = [...wanted].filter(([key]) => !have.has(key)).map(([, f]) => f);
+    if (missing.length) {
+        await client.insert(
+            TABLE.findings,
+            missing.map(f => ({
+                item_id: item.id,
+                claim: f.claim,
+                source_url: f.source_url,
+                source_title: f.source_title,
+                quote: f.quote,
+                confidence: f.confidence,
+                created_at: now
+            }))
+        );
+    }
+
+    const kept = new Map<string, string>();
+    const copies: string[] = [];
+    for (const row of (await mine()).sort((a, b) => (a._id < b._id ? -1 : a._id > b._id ? 1 : 0))) {
+        const key = finding_key(row);
+        if (kept.has(key)) copies.push(row._id);
+        else kept.set(key, row._id);
+    }
+    if (copies.length) await client.delete(TABLE.findings, copies);
 }

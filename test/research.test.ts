@@ -246,7 +246,7 @@ test('start_next_batch starts at most 10 new items, oldest first, and leaves the
     const db = fake_db({ scout_lists: [{ ...LIST }], scout_items: items });
     const client = fake_client();
     const result = await start_next_batch({ id: 'L1', brief: 'b', fields: [] }, { client, db, env });
-    assert.deepEqual(result, { started: 10, waiting: 1 });
+    assert.deepEqual(result, { started: 10, waiting: 1, capped: false });
     assert.equal(client.created.length, 10);
     assert.deepEqual(
         client.created.map(p => p.metadata?.item_id).sort(),
@@ -257,6 +257,82 @@ test('start_next_batch starts at most 10 new items, oldest first, and leaves the
     assert.equal(status('I12'), 'new');
     assert.equal(status('O'), 'new');
     assert.equal(status('D'), 'done');
+});
+
+test('nothing starts past the monthly cap, counting running sessions at their full budget', async () => {
+    const month = new Date().toISOString();
+    const items: Row[] = [
+        { _id: 'N1', list_id: 'L1', input: 'a', status: 'new', created_at: '1' },
+        { _id: 'N2', list_id: 'L1', input: 'b', status: 'new', created_at: '2' },
+        { _id: 'N3', list_id: 'L1', input: 'c', status: 'new', created_at: '3' },
+        // Another user's list counts too: the cap is the app's
+        { _id: 'D1', list_id: 'L9', input: 'd', status: 'done', cost_usd: 2.5, updated_at: month },
+        { _id: 'R1', list_id: 'L9', input: 'e', status: 'researching', updated_at: month }
+    ];
+    const capped_env = { ...env, SCOUT_ITEM_BUDGET_USD: '1', SCOUT_MONTHLY_CAP_USD: '5' };
+    const db = fake_db({ scout_lists: [{ ...LIST }], scout_items: items });
+    const client = fake_client();
+    const list = { id: 'L1', brief: 'b', fields: [] };
+    // 2.50 spent + 1.00 reserved: room for one more session at 1.00
+    assert.deepEqual(await start_next_batch(list, { client, db, env: capped_env }), {
+        started: 1,
+        waiting: 2,
+        capped: true
+    });
+    assert.deepEqual(client.created.map(p => p.metadata?.item_id), ['N1']);
+    // Now 2.50 + 2 × 1.00 reserved: no room for another
+    assert.deepEqual(await start_next_batch(list, { client, db, env: capped_env }), {
+        started: 0,
+        waiting: 2,
+        capped: true
+    });
+    assert.equal(client.created.length, 1);
+    assert.equal(db.tables.scout_items.find(r => r._id === 'N2')?.status, 'new');
+});
+
+test('two requests starting the same item at once make one session', async () => {
+    const db = one_item('new', { session_id: '' });
+    const client = fake_client();
+    const list = { brief: 'b', fields: [] };
+    const results = await Promise.all([
+        start_research({ id: 'I1', input: 'Acme' }, list, { client, db, env }),
+        start_research({ id: 'I1', input: 'Acme' }, list, { client, db, env })
+    ]);
+    assert.deepEqual(results.sort(), [false, true]);
+    assert.equal(client.created.length, 1);
+    assert.equal(db.tables.scout_items[0].session_id, 'sesn_1');
+});
+
+test('an item another request claimed after this one read it is left to that request', async () => {
+    const db = one_item('new', { session_id: '' });
+    const update = db.update;
+    db.update = async (table, rows) => {
+        await update(table, rows);
+        // Another request's claim lands just after ours
+        Object.assign(db.tables.scout_items[0], { status: 'researching', session_id: 'claim:other' });
+    };
+    const client = fake_client();
+    const ok = await start_research({ id: 'I1', input: 'Acme' }, { brief: 'b', fields: [] }, {
+        client,
+        db,
+        env
+    });
+    assert.equal(ok, false);
+    assert.equal(client.created.length, 0);
+    assert.equal(db.tables.scout_items[0].session_id, 'claim:other');
+});
+
+test('an item that is no longer new is not started', async () => {
+    const db = one_item('researching');
+    const client = fake_client();
+    const ok = await start_research({ id: 'I1', input: 'Acme' }, { brief: 'b', fields: [] }, {
+        client,
+        db,
+        env
+    });
+    assert.equal(ok, false);
+    assert.equal(client.created.length, 0);
+    assert.equal(db.writes, 0);
 });
 
 // The webhook
@@ -335,6 +411,45 @@ test('findings left by a delivery that failed half-way are replaced, not doubled
     assert.equal(mine.length, 2);
     assert.ok(!mine.some(f => f._id === 'F_old'));
     assert.ok(db.tables.scout_findings.some(f => f._id === 'F_other'));
+});
+
+test('two deliveries handled at the same time save each finding once', async () => {
+    const db = one_item();
+    const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
+    const both = await Promise.all([
+        handle_session_event(idled(), { client, db, env }),
+        handle_session_event(idled(), { client, db, env })
+    ]);
+    assert.ok(both.includes('done'));
+    const mine = db.tables.scout_findings.filter(f => f.item_id === 'I1');
+    assert.deepEqual(mine.map(f => f.claim).sort(), RESULT.findings.map(f => f.claim).sort());
+    assert.equal(db.tables.scout_items[0].status, 'done');
+});
+
+test('copies a racing delivery inserted are removed, keeping the one with the smallest id', async () => {
+    const db = one_item();
+    const [a, b] = RESULT.findings;
+    db.tables.scout_findings.push(
+        { _id: 'F2', item_id: 'I1', ...a },
+        { _id: 'F1', item_id: 'I1', ...a }
+    );
+    const insert = db.insert;
+    db.insert = async (table, rows) => {
+        // The other delivery's copies of the same findings land while this one inserts
+        await insert(table, rows);
+        db.tables.scout_findings.push({ _id: 'F4', item_id: 'I1', ...b });
+    };
+    const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
+    assert.equal(await handle_session_event(idled(), { client, db, env }), 'done');
+    // `b` was inserted here (as new1) and by the other delivery (F4): F4 < new1, so F4 stays
+    assert.deepEqual(db.tables.scout_findings.map(f => f._id).sort(), ['F1', 'F4']);
+});
+
+test('a session whose id was never saved over the claim is still handled', async () => {
+    const db = one_item('researching', { session_id: 'claim:1234' });
+    const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
+    assert.equal(await handle_session_event(idled(), { client, db, env }), 'done');
+    assert.equal(db.tables.scout_items[0].session_id, 'sesn_9');
 });
 
 test('a result that fails to parse marks the item failed with the reason', async () => {

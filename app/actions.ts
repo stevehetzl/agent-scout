@@ -114,10 +114,15 @@ export async function add_items_action(
 /** Starts the list's next batch of new items; what happened, in a sentence. Never throws. */
 async function research_next(list: List): Promise<string> {
     try {
-        const { started, waiting } = await start_next_batch(list);
+        const { started, waiting, capped } = await start_next_batch(list);
         const parts = [];
         if (started > 0) parts.push(`Started researching ${started} item${started === 1 ? '' : 's'}.`);
-        if (waiting > 0) {
+        if (capped) {
+            parts.push(
+                "This month's research budget is used up, so the rest wait. They can start next " +
+                    'month, or once running research finishes under budget.'
+            );
+        } else if (waiting > 0) {
             parts.push(
                 started > 0
                     ? 'More are waiting: press Research to start the next ones.'

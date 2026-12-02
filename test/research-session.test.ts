@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+    budget_usd,
     build_research_message,
     ITEM_CLOSE,
     ITEM_OPEN,
+    month_spend_usd,
+    monthly_cap_usd,
     session_budget,
+    starts_within_cap,
     session_cost_usd,
     session_outcome,
     type SessionEvent,
@@ -144,4 +148,36 @@ test('no idle event: a terminated session failed, a running one is pending', () 
     assert.equal(ended.kind, 'failed');
     if (ended.kind === 'failed') assert.match(ended.reason, /Container crashed/);
     assert.equal(session_outcome({ ...session, status: 'running' }, []).kind, 'pending');
+});
+
+test('the monthly cap is in dollars, 50 by default, and must be positive', () => {
+    assert.equal(monthly_cap_usd(undefined), 50);
+    assert.equal(monthly_cap_usd(' '), 50);
+    assert.equal(monthly_cap_usd('12.5'), 12.5);
+    for (const bad of ['0', '-1', 'lots', 'NaN']) {
+        assert.throws(() => monthly_cap_usd(bad), /SCOUT_MONTHLY_CAP_USD/);
+    }
+});
+
+test("the month's spend is this month's costs plus a full budget per running session", () => {
+    const now = new Date('2026-12-15T10:00:00Z');
+    const rows = [
+        { status: 'done', cost_usd: 0.4, updated_at: '2026-12-01T00:00:00Z' },
+        { status: 'failed', cost_usd: 1, updated_at: '2026-12-14T00:00:00Z' },
+        { status: 'done', cost_usd: 9, updated_at: '2026-11-30T23:59:59Z' }, // last month
+        { status: 'researching', cost_usd: null, updated_at: '2026-11-20T00:00:00Z' },
+        { status: 'researching', cost_usd: null, updated_at: '2026-12-15T00:00:00Z' },
+        { status: 'new', cost_usd: null, updated_at: '2026-12-15T00:00:00Z' }
+    ];
+    assert.equal(month_spend_usd(rows, 0.75, now), 0.4 + 1 + 0.75 * 2);
+    assert.equal(budget_usd(session_budget('0.75')), 0.75);
+});
+
+test('only as many sessions start as fit under the cap', () => {
+    assert.equal(starts_within_cap(0, 50, 1, 10), 10);
+    assert.equal(starts_within_cap(47.5, 50, 1, 10), 2);
+    assert.equal(starts_within_cap(49.5, 50, 1, 10), 0);
+    assert.equal(starts_within_cap(50, 50, 1, 10), 0);
+    assert.equal(starts_within_cap(60, 50, 1, 10), 0);
+    assert.equal(starts_within_cap(0.1 + 0.2, 1.3, 1, 10), 1, 'no float rounding keeps one out');
 });
