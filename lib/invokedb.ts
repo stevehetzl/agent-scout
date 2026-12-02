@@ -6,6 +6,7 @@ import 'server-only';
 
 const PAGE = 100; // rows per query page and per write
 const RETRIES = 3; // after the first attempt, on 429 and 5xx
+const MAX_WAIT_MS = 10_000; // a longer retry-after fails instead of outlasting the function
 
 export type Row = { _id: string } & Record<string, unknown>;
 export type Filter = { column: string; op: string; value: unknown };
@@ -24,11 +25,17 @@ export type InvokeDBOptions = {
 export class InvokeDBError extends Error {
     readonly service = 'invokedb';
     readonly status: number | undefined;
+    /** For a failed `insert`: how many rows (the first ones, in order) were saved before it failed. */
+    readonly saved: number;
 
-    constructor(message: string, options: { status?: number; cause?: unknown } = {}) {
+    constructor(
+        message: string,
+        options: { status?: number; cause?: unknown; saved?: number } = {}
+    ) {
         super(message, { cause: options.cause });
         this.name = 'InvokeDBError';
         this.status = options.status;
+        this.saved = options.saved ?? 0;
     }
 }
 
@@ -67,8 +74,18 @@ export class InvokeDB {
                 const why = e instanceof Error ? e.message : String(e);
                 throw new InvokeDBError(this.#redact(`${action} ${table}: ${why}`), { cause: e });
             }
-            if ((res.status === 429 || res.status >= 500) && attempt <= RETRIES) {
-                await this.#sleep(retry_after_ms(res.headers.get('retry-after'), attempt));
+            // A 429 was refused, so sending it again is safe. A `create` that got a 5xx may have
+            // written its rows already, so it isn't retried (that could save them twice).
+            const retryable = res.status === 429 || (res.status >= 500 && action !== 'create');
+            if (retryable && attempt <= RETRIES) {
+                const wait = retry_after_ms(res.headers.get('retry-after'), attempt);
+                if (wait > MAX_WAIT_MS) {
+                    throw new InvokeDBError(
+                        `${action} ${table}: HTTP ${res.status}, asked to retry after ${wait / 1000}s`,
+                        { status: res.status }
+                    );
+                }
+                await this.#sleep(wait);
                 continue;
             }
             const text = await res.text();
@@ -98,9 +115,18 @@ export class InvokeDB {
         return rows;
     }
 
+    /**
+     * Writes rows in batches, in order. If a batch fails, the InvokeDBError's `saved` says how
+     * many rows the earlier batches saved, so the caller doesn't write them again.
+     */
     async insert(table: string, rows: Record<string, unknown>[]): Promise<void> {
         for (let i = 0; i < rows.length; i += PAGE) {
-            await this.call('POST', 'create', table, rows.slice(i, i + PAGE).map(drop_nulls));
+            try {
+                await this.call('POST', 'create', table, rows.slice(i, i + PAGE).map(drop_nulls));
+            } catch (e) {
+                if (!(e instanceof InvokeDBError)) throw e;
+                throw new InvokeDBError(e.message, { status: e.status, cause: e, saved: i });
+            }
         }
     }
 

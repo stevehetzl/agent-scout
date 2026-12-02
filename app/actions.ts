@@ -2,6 +2,7 @@
 
 import { refresh } from 'next/cache';
 import { add_items, create_list, get_list } from '@/lib/data';
+import { InvokeDBError } from '@/lib/invokedb';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
 
 export type FormState = {
@@ -50,6 +51,18 @@ export async function add_items_action(
         await add_items(list_id, checked.value);
     } catch (e) {
         log_failure('add items', e);
+        const saved = e instanceof InvokeDBError ? e.saved : 0;
+        if (saved > 0) {
+            // Give back only the lines that weren't saved, so trying again adds none twice.
+            refresh();
+            return {
+                errors: [
+                    `Added ${saved} of ${checked.value.length} items; the rest weren't saved. ` +
+                        'Try again in a moment with the lines left below.'
+                ],
+                values: { items: checked.value.slice(saved).join('\n') }
+            };
+        }
         return { errors: [SAVE_FAILED], values };
     }
     refresh();

@@ -138,6 +138,38 @@ test('without a key the client says what to set', () => {
     }
 });
 
+test('a retry-after over 10s fails instead of waiting', async () => {
+    const sleeps: number[] = [];
+    const { fetch, calls } = fake_fetch([json({}, 429, { 'retry-after': '600' })]);
+    await assert.rejects(client(fetch, sleeps).query_all('scout_lists'), {
+        name: 'InvokeDBError',
+        status: 429
+    });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(sleeps, []);
+});
+
+test('a create that gets a 5xx is not sent again', async () => {
+    const { fetch, calls } = fake_fetch([json({}, 504)]);
+    await assert.rejects(client(fetch).insert('scout_items', [{ input: 'a' }]), {
+        name: 'InvokeDBError',
+        status: 504,
+        saved: 0
+    });
+    assert.equal(calls.length, 1);
+});
+
+test('a failed insert says how many rows were saved', async () => {
+    const { fetch, calls } = fake_fetch([json({}), json({ error: 'bad' }, 400)]);
+    const rows = Array.from({ length: 150 }, (_, i) => ({ input: `item ${i}` }));
+    await assert.rejects(client(fetch).insert('scout_items', rows), {
+        name: 'InvokeDBError',
+        status: 400,
+        saved: 100
+    });
+    assert.equal(calls.length, 2);
+});
+
 test('retry_after_ms falls back to the attempt number', () => {
     assert.equal(retry_after_ms('5', 1), 5000);
     assert.equal(retry_after_ms(null, 2), 2000);
