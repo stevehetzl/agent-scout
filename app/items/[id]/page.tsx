@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { get_findings, get_item } from '@/lib/data';
+import { require_user } from '@/lib/session';
 
 export default function ItemPage({ params }: PageProps<'/items/[id]'>) {
     return (
@@ -17,8 +18,11 @@ export default function ItemPage({ params }: PageProps<'/items/[id]'>) {
 async function ItemView({ params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
     await connection();
-    const [item, findings] = await Promise.all([get_item(id), get_findings(id)]);
+    const user = await require_user();
+    // An item on another user's list is a 404, the same as one that doesn't exist
+    const item = await get_item(id, user.id);
     if (!item) notFound();
+    const findings = await get_findings(item);
     const answers = Object.entries(item.answers);
     return (
         <>

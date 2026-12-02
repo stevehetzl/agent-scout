@@ -23,8 +23,8 @@ Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
 ## Set up the database tables
 
-The app keeps its lists, items and findings in InvokeDB (tables `scout_lists`, `scout_items`,
-`scout_findings`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
+The app keeps its lists, items, findings and users in InvokeDB (tables `scout_lists`,
+`scout_items`, `scout_findings`, `scout_users`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
 the schema gains a column, with a read-write `INVOKEDB_API_KEY` in `.env.local`:
 
 ```sh
@@ -34,6 +34,29 @@ node scripts/setup-tables.mjs             # create missing tables and columns
 
 It is idempotent: it only adds what's missing, never drops or changes a column, and reports a
 column whose type differs from the schema (exit code 1).
+
+## Set up sign-in
+
+People sign in with GitHub, and each list belongs to the user who made it: nobody else can see
+or change it. Only the GitHub logins in `SCOUT_ALLOWED_LOGINS` get in; anyone else sees "not
+invited yet". It is empty by default, so a fresh deploy lets nobody in.
+
+1. Create a GitHub OAuth app: GitHub → Settings → Developer settings → OAuth Apps → New OAuth
+   App (https://github.com/settings/developers).
+   - Homepage URL: the app's URL, e.g. `https://agent-scout.example.com`.
+   - Authorization callback URL: the app's URL + `/auth/callback`, e.g.
+     `https://agent-scout.example.com/auth/callback`. For local development make a second OAuth
+     app with `http://localhost:3000/auth/callback`.
+2. Put its Client ID in `GITHUB_CLIENT_ID` and a new client secret in `GITHUB_CLIENT_SECRET`.
+3. Set `SCOUT_SESSION_SECRET` to a random string of 32 characters or more
+   (`openssl rand -base64 32`). It signs the session cookie; changing it signs everyone out.
+4. Set `SCOUT_ALLOWED_LOGINS` to the GitHub logins allowed in, comma-separated. Taking a login off
+   shuts it out on its next request.
+
+The app asks GitHub for no scopes (the public profile only) and doesn't keep GitHub's token: it
+stores the user's GitHub id and login in `scout_users`, and keeps them signed in for 7 days with
+a signed, http-only, `SameSite=Lax` cookie. Lists made before sign-in existed have no owner, so
+nobody sees them; to keep one, set its `user_id` in InvokeDB to the owner's `scout_users` `_id`.
 
 ## Set up the research agent
 

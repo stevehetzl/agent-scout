@@ -16,9 +16,10 @@ const d = (name: string): Column => ({ name, type: 'date' });
 export const TABLES: Table[] = [
     {
         // A list of things to research. `brief` says what to find out about each item; `fields`
-        // is JSON text, [{name, type, description}] (lib/fields.ts)
+        // is JSON text, [{name, type, description}] (lib/fields.ts). `user_id` is the owner's
+        // scout_users `_id`: a list without one belongs to nobody
         name: 'scout_lists',
-        columns: [s('name'), s('brief'), s('fields'), d('created_at')]
+        columns: [s('user_id'), s('name'), s('brief'), s('fields'), d('created_at')]
     },
     {
         // One thing to research. `status` is new, researching, done or failed; `answers` is JSON
@@ -49,6 +50,12 @@ export const TABLES: Table[] = [
             s('confidence'),
             d('created_at')
         ]
+    },
+    {
+        // Someone who signed in with GitHub. `github_id` is GitHub's numeric user id, which stays
+        // the same when the login changes
+        name: 'scout_users',
+        columns: [n('github_id'), s('login'), d('created_at')]
     }
 ];
 
@@ -56,5 +63,6 @@ export const TABLES: Table[] = [
 export const TABLE = {
     lists: 'scout_lists',
     items: 'scout_items',
-    findings: 'scout_findings'
+    findings: 'scout_findings',
+    users: 'scout_users'
 } as const;

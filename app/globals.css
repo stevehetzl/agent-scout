@@ -24,6 +24,35 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
+.header {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 1rem 1.5rem 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+}
+
+.header > a {
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.header-user {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+a.button {
+    display: inline-block;
+    text-decoration: none;
+    border: 1px solid var(--muted);
+    border-radius: 0.35rem;
+    padding: 0.45rem 0.6rem;
+}
+
 main {
     max-width: 44rem;
     margin: 0 auto;

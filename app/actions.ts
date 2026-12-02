@@ -1,9 +1,14 @@
 'use server';
 
 import { refresh } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { add_items, create_list, get_list } from '@/lib/data';
 import { InvokeDBError } from '@/lib/invokedb';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
+import { end_session, require_user } from '@/lib/session';
+
+// Every action that touches lists starts with require_user(): an action is a public endpoint,
+// whatever page its form is on.
 
 export type FormState = {
     errors: string[];
@@ -25,11 +30,12 @@ function log_failure(what: string, e: unknown) {
 }
 
 export async function create_list_action(_prev: FormState, form: FormData): Promise<FormState> {
+    const user = await require_user();
     const values = { name: text(form, 'name'), brief: text(form, 'brief'), fields: text(form, 'fields') };
     const checked = validate_list_form(values);
     if (!checked.ok) return { errors: checked.errors, values };
     try {
-        await create_list(checked.value);
+        await create_list(checked.value, user.id);
     } catch (e) {
         log_failure('create list', e);
         if (e instanceof InvokeDBError && e.unsure) {
@@ -55,12 +61,15 @@ export async function add_items_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
+    const user = await require_user();
     const values = { items: text(form, 'items') };
     const checked = parse_item_lines(values.items);
     if (!checked.ok) return { errors: checked.errors, values };
     try {
-        if (!(await get_list(list_id))) return { errors: ['That list no longer exists.'], values };
-        await add_items(list_id, checked.value);
+        // Another user's list reads as missing, the same as one that doesn't exist
+        const list = await get_list(list_id, user.id);
+        if (!list) return { errors: ['That list no longer exists.'], values };
+        await add_items(list, checked.value);
     } catch (e) {
         log_failure('add items', e);
         const saved = e instanceof InvokeDBError ? e.saved : 0;
@@ -96,4 +105,9 @@ export async function add_items_action(
     refresh();
     const n = checked.value.length;
     return { errors: [], message: `Added ${n} item${n === 1 ? '' : 's'}.` };
+}
+
+export async function sign_out_action(): Promise<void> {
+    await end_session();
+    redirect('/signin');
 }
