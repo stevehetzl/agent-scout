@@ -24,7 +24,7 @@ Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 ## Set up the database tables
 
 The app keeps its lists, items, findings and users in InvokeDB (tables `scout_lists`,
-`scout_items`, `scout_findings`, `scout_users`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
+`scout_items`, `scout_findings`, `scout_users`, `scout_webhook_requests`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
 the schema gains a column, with a read-write `INVOKEDB_API_KEY` in `.env.local`:
 
 ```sh
@@ -34,6 +34,16 @@ node scripts/setup-tables.mjs             # create missing tables and columns
 
 It is idempotent: it only adds what's missing, never drops or changes a column, and reports a
 column whose type differs from the schema (exit code 1).
+
+## Add items from anywhere
+
+Each list has its own webhook URL, shown on its page with a curl example and a button that
+rotates its token. POST JSON `{ "input": "..." }` or `{ "items": ["...", ...] }` (at most 50 items
+of 1–2000 characters, a body of at most 64 KB) with the token in the `token` query parameter or
+an `Authorization: Bearer` header. A wrong or missing token is 401, a body too big 413, more than
+100 items in the last hour 429 (with `Retry-After`). An `Idempotency-Key` header makes retries
+safe: the same key on the same list within 24 hours gets the first response back and adds
+nothing. Lists made before the URL existed get one with "Make a webhook URL" on their page.
 
 ## Set up sign-in
 

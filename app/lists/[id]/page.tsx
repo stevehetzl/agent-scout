@@ -1,10 +1,12 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
-import { AddItemsForm } from '../../forms';
+import { AddItemsForm, WebhookPanel } from '../../forms';
 import { get_items, get_list } from '@/lib/data';
 import { require_user } from '@/lib/session';
+import { curl_example, request_origin, webhook_url } from '@/lib/webhook';
 
 export default function ListPage({ params }: PageProps<'/lists/[id]'>) {
     return (
@@ -27,6 +29,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     const list = await get_list(id, user.id);
     if (!list) notFound();
     const items = await get_items(list);
+    const origin = request_origin(await headers());
     return (
         <>
             <h1>{list.name}</h1>
@@ -47,6 +50,12 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
             )}
             <h2>Add items</h2>
             <AddItemsForm list_id={list.id} />
+            <h2>Add items from anywhere</h2>
+            <WebhookPanel
+                list_id={list.id}
+                url={list.webhook_token ? webhook_url(origin, list.id, list.webhook_token) : null}
+                curl={list.webhook_token ? curl_example(origin, list.id, list.webhook_token) : null}
+            />
             <h2>Items ({items.length})</h2>
             {items.length === 0 ? (
                 <p className="muted">No items yet.</p>
