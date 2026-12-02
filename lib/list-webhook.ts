@@ -82,9 +82,14 @@ function replay(first: WebhookRequest): WebhookResponse {
     return { status: first.status, body, headers: { 'idempotent-replayed': 'true' } };
 }
 
-/** What happened to a request with an Idempotency-Key that another request got to first. */
-const after = (first: WebhookRequest): WebhookResponse =>
-    first.status > 0 ? replay(first) : IN_PROGRESS;
+/**
+ * What happened to a request with an Idempotency-Key that other requests with it got to first:
+ * the answer one of them saved, or 409 while none has finished.
+ */
+function after(others: WebhookRequest[]): WebhookResponse {
+    const done = others.find(r => r.status > 0);
+    return done ? replay(done) : IN_PROGRESS;
+}
 
 export async function handle_list_webhook(
     request: Request,
@@ -123,8 +128,8 @@ export async function handle_list_webhook(
         // 3. A key seen in the last 24 hours gets its first response, and adds nothing
         const since = new Date(now() - IDEMPOTENCY_MS).toISOString();
         if (key) {
-            const [first] = await get_webhook_requests(list, key.value, since, client);
-            if (first) return after(first);
+            const earlier = await get_webhook_requests(list, key.value, since, client);
+            if (earlier.length) return after(earlier);
         }
 
         // 4. The hourly limit
@@ -142,18 +147,24 @@ export async function handle_list_webhook(
             };
         }
 
-        // 5. Claim the key; if a request with it got there first, that one answers
+        // 5. Claim the key. A request goes on only if, once its claim is saved, its claim is the
+        // only one with the key. Of two claims, the read after the one saved second sees the
+        // other, so at most one request goes on, and no clock (the caller's or the database's)
+        // decides which. Two that overlap can each see the other and both back off: both get 409
+        // and drop their claims, so trying again with the key works. That is the price of never
+        // adding the items twice.
         let mine: WebhookRequest | undefined;
         if (key) {
             const claim = new_claim();
             await claim_webhook_request(list, key.value, claim, new Date(now()).toISOString(), client);
             const requests = await get_webhook_requests(list, key.value, since, client);
             mine = requests.find(r => r.claim === claim);
-            const first = requests[0];
-            if (!mine || !first) return UNAVAILABLE;
-            if (first.id !== mine.id) {
-                await drop_webhook_requests([mine.id], client);
-                return after(first);
+            if (!mine) return UNAVAILABLE;
+            const mine_id = mine.id;
+            const others = requests.filter(r => r.id !== mine_id);
+            if (others.length) {
+                await drop_webhook_requests([mine_id], client);
+                return after(others);
             }
         }
 

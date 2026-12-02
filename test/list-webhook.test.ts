@@ -242,24 +242,69 @@ test('a key whose first request is still being handled is 409 and adds nothing',
     assert.equal(items_of(db).length, 0);
 });
 
-test('two requests with the same key at the same time add the items once', async () => {
+test('two requests with the same key at the same time never add the items twice', async () => {
     const db = setup();
     const headers = { 'idempotency-key': 'same' };
     const results = await Promise.all([
         handle_list_webhook(post({ items: ['a', 'b'] }, { headers }), 'L1', deps(db)),
         handle_list_webhook(post({ items: ['a', 'b'] }, { headers }), 'L1', deps(db))
     ]);
+    const added = results.filter(r => r.status === 201 && !r.headers?.['idempotent-replayed']);
+    assert.ok(added.length <= 1, JSON.stringify(results));
+    assert.equal(items_of(db).length, 2 * added.length);
+    // The others waited (409) or got the answer back
+    for (const other of results.filter(r => !added.includes(r))) {
+        assert.ok(
+            other.status === 409 || other.headers?.['idempotent-replayed'] === 'true',
+            JSON.stringify(other)
+        );
+    }
+    // Only a claim that went on is kept, so trying again with the key adds the items once
+    assert.equal(db.tables.scout_webhook_requests.length, added.length);
+    const again = await handle_list_webhook(post({ items: ['a', 'b'] }, { headers }), 'L1', deps(db));
+    assert.equal(again.status, 201);
     assert.equal(items_of(db).length, 2);
-    const handled = results.filter(r => r.status === 201 && !r.headers?.['idempotent-replayed']);
-    assert.equal(handled.length, 1);
-    // The other waited for it (409) or got its answer back
-    const other = results.find(r => r !== handled[0]);
-    assert.ok(
-        other?.status === 409 || other?.headers?.['idempotent-replayed'] === 'true',
-        JSON.stringify(other)
+});
+
+test("a claim saved late, with an earlier clock, doesn't add the items again", async () => {
+    // Request B takes its time first (earlier created_at), but its claim reaches the database
+    // only after request A has saved its own claim, seen it alone and added the items.
+    const db = setup();
+    const insert = db.insert;
+    let release_b!: () => void;
+    let b_waiting = false;
+    const b_may_insert = new Promise<void>(resolve => (release_b = resolve));
+    db.insert = async (table, rows) => {
+        if (table === 'scout_webhook_requests' && rows[0]?.claim === 'B') {
+            b_waiting = true;
+            await b_may_insert;
+        }
+        return insert(table, rows);
+    };
+    const headers = { 'idempotency-key': 'late' };
+    const b = handle_list_webhook(post({ input: 'x' }, { headers }), 'L1', {
+        db,
+        now: () => NOW - 5000,
+        new_claim: () => 'B'
+    });
+    // Let B pass its first read and stop at its claim
+    for (let i = 0; i < 100 && !b_waiting; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.ok(b_waiting);
+    const a =await handle_list_webhook(post({ input: 'x' }, { headers }), 'L1', {
+        db,
+        now: () => NOW,
+        new_claim: () => 'A'
+    });
+    assert.equal(a.status, 201);
+    release_b();
+    const b_res = await b;
+    assert.equal(b_res.status, 201);
+    assert.equal(b_res.headers?.['idempotent-replayed'], 'true');
+    assert.equal(items_of(db).length, 1);
+    assert.deepEqual(
+        db.tables.scout_webhook_requests.map(r => r.claim),
+        ['A']
     );
-    // Only the winner's claim is kept
-    assert.equal(db.tables.scout_webhook_requests.length, 1);
 });
 
 test('a failed save that added nothing frees the key for a retry', async () => {

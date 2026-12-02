@@ -263,8 +263,9 @@ export type WebhookRequest = {
 };
 
 /**
- * The list's requests with this Idempotency-Key made since `since` (an ISO time), the first one
- * first: by created_at, then by claim, so every concurrent request picks the same one.
+ * The list's requests with this Idempotency-Key made since `since` (an ISO time), oldest first
+ * (by created_at, then by claim). The order only picks which saved answer to replay: which
+ * request adds the items never depends on it (see lib/list-webhook.ts).
  */
 export async function get_webhook_requests(
     list: Pick<List, 'id'>,
