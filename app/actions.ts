@@ -32,6 +32,18 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
         await create_list(checked.value);
     } catch (e) {
         log_failure('create list', e);
+        if (e instanceof InvokeDBError && e.unsure) {
+            // The list may have been written anyway (a 5xx or no answer): the user checks the
+            // lists before making it again, so it isn't made twice.
+            refresh();
+            return {
+                errors: [
+                    "The database didn't confirm the list: it may have been saved anyway. " +
+                        'Check the lists below before making it again.'
+                ],
+                values
+            };
+        }
         return { errors: [SAVE_FAILED], values };
     }
     refresh();
