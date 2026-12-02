@@ -1,6 +1,7 @@
 import 'server-only';
 import { owns } from './auth.ts';
 import { parse_fields, type Field } from './fields.ts';
+import { is_row_id } from './ids.ts';
 import { db, type InvokeDB, type Row } from './invokedb.ts';
 import {
     count_by_status,
@@ -107,13 +108,16 @@ export async function get_lists(user_id: string, client: InvokeDB = db()): Promi
     });
 }
 
-/** A list, if it exists and belongs to the user; null otherwise (the page shows a 404). */
+/**
+ * A list, if it exists and belongs to the user; null otherwise (the page shows a 404). A
+ * malformed id is null without asking InvokeDB, which would answer 400.
+ */
 export async function get_list(
     id: string,
     user_id: string,
     client: InvokeDB = db()
 ): Promise<List | null> {
-    if (!id || !user_id) return null;
+    if (!is_row_id(id) || !user_id) return null;
     const [row] = await client.query_all(TABLE.lists, { filters: by_id(id) });
     const list = row ? to_list(row) : null;
     return list && owns(user_id, list) ? list : null;
@@ -145,13 +149,13 @@ export async function get_items(list: Pick<List, 'id'>, client: InvokeDB = db())
     return rows.map(to_item);
 }
 
-/** An item, if it exists and its list belongs to the user; null otherwise. */
+/** An item, if it exists and its list belongs to the user; null otherwise (a malformed id too). */
 export async function get_item(
     id: string,
     user_id: string,
     client: InvokeDB = db()
 ): Promise<Item | null> {
-    if (!id || !user_id) return null;
+    if (!is_row_id(id) || !user_id) return null;
     const [row] = await client.query_all(TABLE.items, { filters: by_id(id) });
     if (!row) return null;
     const item = to_item(row);
