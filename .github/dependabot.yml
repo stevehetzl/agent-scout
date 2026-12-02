@@ -1,0 +1,14 @@
+# Made by agent-pipeline's bin/new-project.mjs. npm updates come from the monthly update agent
+# (deps-update); Dependabot keeps the GitHub Actions current (the agents can't edit workflows)
+# and still opens npm security PRs.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0 # security updates only
