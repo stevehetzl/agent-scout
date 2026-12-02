@@ -13,9 +13,11 @@
         "lint": "eslint",
         "typecheck": "next typegen && tsc --noEmit",
         "test": "node --conditions=react-server --test \"test/**/*.test.ts\"",
-        "setup-tables": "node scripts/setup-tables.mjs"
+        "setup-tables": "node scripts/setup-tables.mjs",
+        "setup-agent": "node scripts/setup-agent.mjs"
     },
     "dependencies": {
+        "@anthropic-ai/sdk": "^1.16.0",
         "next": "16.4.6",
         "react": "19.3.1",
         "react-dom": "19.3.1",
