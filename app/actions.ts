@@ -1,0 +1,58 @@
+'use server';
+
+import { refresh } from 'next/cache';
+import { add_items, create_list, get_list } from '@/lib/data';
+import { parse_item_lines, validate_list_form } from '@/lib/lists';
+
+export type FormState = {
+    errors: string[];
+    message?: string;
+    /** What was typed, given back after an error so nothing is lost. */
+    values?: Record<string, string>;
+};
+
+const SAVE_FAILED = 'Could not save to the database. Try again in a moment.';
+
+function text(form: FormData, name: string): string {
+    const value = form.get(name);
+    return typeof value === 'string' ? value : '';
+}
+
+function log_failure(what: string, e: unknown) {
+    // InvokeDBError messages never contain the key (lib/invokedb.ts redacts it)
+    console.error(`${what}:`, e instanceof Error ? e.message : e);
+}
+
+export async function create_list_action(_prev: FormState, form: FormData): Promise<FormState> {
+    const values = { name: text(form, 'name'), brief: text(form, 'brief'), fields: text(form, 'fields') };
+    const checked = validate_list_form(values);
+    if (!checked.ok) return { errors: checked.errors, values };
+    try {
+        await create_list(checked.value);
+    } catch (e) {
+        log_failure('create list', e);
+        return { errors: [SAVE_FAILED], values };
+    }
+    refresh();
+    return { errors: [], message: `Made the list "${checked.value.name}".` };
+}
+
+export async function add_items_action(
+    list_id: string,
+    _prev: FormState,
+    form: FormData
+): Promise<FormState> {
+    const values = { items: text(form, 'items') };
+    const checked = parse_item_lines(values.items);
+    if (!checked.ok) return { errors: checked.errors, values };
+    try {
+        if (!(await get_list(list_id))) return { errors: ['That list no longer exists.'], values };
+        await add_items(list_id, checked.value);
+    } catch (e) {
+        log_failure('add items', e);
+        return { errors: [SAVE_FAILED], values };
+    }
+    refresh();
+    const n = checked.value.length;
+    return { errors: [], message: `Added ${n} item${n === 1 ? '' : 's'}.` };
+}

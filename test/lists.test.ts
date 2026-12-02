@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parse_field_lines, parse_fields } from '../lib/fields.ts';
+import {
+    count_by_status,
+    parse_answers,
+    parse_item_lines,
+    validate_list_form
+} from '../lib/lists.ts';
+import { TABLE, TABLES } from '../lib/schema.ts';
+
+test('pasted lines become trimmed items, blank lines ignored', () => {
+    const result = parse_item_lines('  Acme Corp, acme.com \n\n\r\nGlobex\r\n   \n Initech');
+    assert.deepEqual(result, { ok: true, value: ['Acme Corp, acme.com', 'Globex', 'Initech'] });
+});
+
+test('no items is an error', () => {
+    assert.equal(parse_item_lines(' \n\n ').ok, false);
+    assert.equal(parse_item_lines(undefined).ok, false);
+});
+
+test('at most 200 items at once', () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `item ${i}`).join('\n');
+    const ok = parse_item_lines(lines(200));
+    assert.ok(ok.ok && ok.value.length === 200);
+    const too_many = parse_item_lines(lines(201));
+    assert.equal(too_many.ok, false);
+    assert.match(!too_many.ok ? too_many.errors[0] : '', /200/);
+});
+
+test('a valid list form', () => {
+    const result = validate_list_form({
+        name: '  Leads ',
+        brief: 'What they do',
+        fields: 'employees | number | Head count\nwebsite|URL\n\nnotes'
+    });
+    assert.deepEqual(result, {
+        ok: true,
+        value: {
+            name: 'Leads',
+            brief: 'What they do',
+            fields: [
+                { name: 'employees', type: 'number', description: 'Head count' },
+                { name: 'website', type: 'url', description: '' },
+                { name: 'notes', type: 'text', description: '' }
+            ]
+        }
+    });
+});
+
+test('name 1 to 100 characters, brief 1 to 4000', () => {
+    assert.equal(validate_list_form({ name: 'x'.repeat(100), brief: 'y'.repeat(4000) }).ok, true);
+    const empty = validate_list_form({ name: ' ', brief: '' });
+    assert.equal(empty.ok, false);
+    assert.equal(!empty.ok && empty.errors.length, 2);
+    assert.equal(validate_list_form({ name: 'x'.repeat(101), brief: 'b' }).ok, false);
+    assert.equal(validate_list_form({ name: 'n', brief: 'y'.repeat(4001) }).ok, false);
+});
+
+test('invalid fields are rejected', () => {
+    const bad = (fields: string) => validate_list_form({ name: 'n', brief: 'b', fields });
+    assert.equal(bad('size | huge').ok, false); // unknown type
+    assert.equal(bad('a | text\nA | number').ok, false); // the same name twice
+    assert.equal(bad(' | number').ok, false); // no name
+    assert.equal(bad(`${'x'.repeat(61)} | text`).ok, false);
+    assert.equal(bad(Array.from({ length: 31 }, (_, i) => `f${i}`).join('\n')).ok, false);
+    const result = bad('size | huge');
+    assert.match(!result.ok ? result.errors.join(' ') : '', /size/);
+});
+
+test('a field description may contain a pipe', () => {
+    assert.deepEqual(parse_field_lines('stack | text | front end | back end'), [
+        { name: 'stack', type: 'text', description: 'front end | back end' }
+    ]);
+});
+
+test('parse_fields reads stored JSON safely', () => {
+    const fields = [{ name: 'size', type: 'number', description: 'Head count' }];
+    assert.deepEqual(parse_fields(JSON.stringify(fields)), fields);
+    assert.deepEqual(parse_fields('not json'), []);
+    assert.deepEqual(parse_fields('{"name":"x"}'), []);
+    assert.deepEqual(parse_fields(''), []);
+    assert.deepEqual(parse_fields(undefined), []);
+    assert.deepEqual(parse_fields(42), []);
+    assert.deepEqual(
+        parse_fields('[{"name":"ok","type":"url"},{"name":"bad","type":"huge"},null,{"type":"text"}]'),
+        [{ name: 'ok', type: 'url', description: '' }]
+    );
+});
+
+test('parse_answers reads an object, else {}', () => {
+    assert.deepEqual(parse_answers('{"size":12}'), { size: 12 });
+    assert.deepEqual(parse_answers('[1]'), {});
+    assert.deepEqual(parse_answers('null'), {});
+    assert.deepEqual(parse_answers('{'), {});
+    assert.deepEqual(parse_answers(undefined), {});
+});
+
+test('items are counted by status, unknown as new', () => {
+    assert.deepEqual(
+        count_by_status([{ status: 'done' }, { status: 'done' }, { status: 'odd' }, {}, { status: 'failed' }]),
+        { new: 2, researching: 0, done: 2, failed: 1 }
+    );
+});
+
+test('the schema has the three tables the app uses', () => {
+    const names = TABLES.map(t => t.name);
+    assert.deepEqual(names, Object.values(TABLE));
+    for (const t of TABLES) {
+        const columns = t.columns.map(c => c.name);
+        assert.equal(new Set(columns).size, columns.length, `${t.name} has a duplicate column`);
+        assert.ok(columns.includes('created_at'));
+    }
+    const items = TABLES.find(t => t.name === 'scout_items');
+    assert.equal(items?.columns.find(c => c.name === 'cost_usd')?.type, 'number');
+});
