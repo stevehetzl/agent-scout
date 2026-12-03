@@ -2,10 +2,11 @@
 
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { add_items, create_list, get_list } from '@/lib/data';
+import { add_items, create_list, get_list, set_webhook_token } from '@/lib/data';
 import { InvokeDBError } from '@/lib/invokedb';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
 import { end_session, require_user } from '@/lib/session';
+import { new_webhook_token } from '@/lib/webhook';
 
 // Every action that touches lists starts with require_user(): an action is a public endpoint,
 // whatever page its form is on.
@@ -105,6 +106,21 @@ export async function add_items_action(
     refresh();
     const n = checked.value.length;
     return { errors: [], message: `Added ${n} item${n === 1 ? '' : 's'}.` };
+}
+
+/** Gives the list a new webhook token (or its first one): the old URL stops working at once. */
+export async function rotate_webhook_token_action(list_id: string): Promise<FormState> {
+    const user = await require_user();
+    try {
+        const list = await get_list(list_id, user.id);
+        if (!list) return { errors: ['That list no longer exists.'] };
+        await set_webhook_token(list, new_webhook_token());
+    } catch (e) {
+        log_failure('rotate webhook token', e);
+        return { errors: [SAVE_FAILED] };
+    }
+    refresh();
+    return { errors: [], message: 'Made a new URL. The old one no longer works.' };
 }
 
 export async function sign_out_action(): Promise<void> {

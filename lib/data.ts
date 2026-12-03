@@ -11,11 +11,13 @@ import {
     type ListInput
 } from './lists.ts';
 import { TABLE } from './schema.ts';
+import { new_webhook_token } from './webhook.ts';
 
 // Reading and writing lists, items and findings in InvokeDB, for the pages and server actions.
 // get_lists, get_list and get_item take the signed-in user's id and return nothing (no rows or
 // null) for a list that isn't theirs. get_items, add_items and get_findings take the list or item
-// those returned, so a page or action can't reach another user's lists by id.
+// those returned, so a page or action can't reach another user's lists by id. The webhook
+// functions at the end take no user: lib/list-webhook.ts checks the list's token instead.
 
 export type List = {
     id: string;
@@ -23,6 +25,8 @@ export type List = {
     name: string;
     brief: string;
     fields: Field[];
+    /** The secret in the list's webhook URL; '' when it has none (the URL is off). */
+    webhook_token: string;
     created_at: string;
 };
 export type ListSummary = List & { counts: Record<ItemStatus, number>; total: number };
@@ -54,6 +58,7 @@ function to_list(row: Row): List {
         name: str(row.name),
         brief: str(row.brief),
         fields: parse_fields(row.fields),
+        webhook_token: str(row.webhook_token),
         created_at: str(row.created_at)
     };
 }
@@ -135,6 +140,7 @@ export async function create_list(
             name: input.name,
             brief: input.brief,
             fields: JSON.stringify(input.fields),
+            webhook_token: new_webhook_token(),
             created_at: new Date().toISOString()
         }
     ]);
@@ -217,4 +223,109 @@ export async function upsert_user(
         await client.update(TABLE.users, [{ _id: row._id, login: user.login }]);
     }
     return row._id;
+}
+
+/** Gives a list (one from get_list) a new webhook token; the old URL stops working. */
+export async function set_webhook_token(
+    list: Pick<List, 'id'>,
+    token: string,
+    client: InvokeDB = db()
+): Promise<void> {
+    await client.update(TABLE.lists, [{ _id: list.id, webhook_token: token }]);
+}
+
+/** A list by id for its webhook, whoever owns it: the caller checks the token. */
+export async function get_list_for_webhook(
+    id: string,
+    client: InvokeDB = db()
+): Promise<List | null> {
+    if (!id) return null;
+    const [row] = await client.query_all(TABLE.lists, { filters: by_id(id) });
+    return row && row._id === id ? to_list(row) : null;
+}
+
+/** When each of a list's items was added (`created_at`), for the webhook's hourly limit. */
+export async function get_item_times(
+    list: Pick<List, 'id'>,
+    client: InvokeDB = db()
+): Promise<string[]> {
+    const rows = await client.query_all(TABLE.items, {
+        filters: [{ column: 'list_id', op: 'eq', value: list.id }],
+        fields: ['list_id', 'created_at']
+    });
+    return rows.filter(row => row.list_id === list.id).map(row => str(row.created_at));
+}
+
+/** A request to a list's webhook with an Idempotency-Key (see scout_webhook_requests). */
+export type WebhookRequest = {
+    id: string;
+    claim: string;
+    /** 0 while it's being handled, then its HTTP status. */
+    status: number;
+    response: string;
+    created_at: string;
+};
+
+/**
+ * The list's requests with this Idempotency-Key made since `since` (an ISO time), oldest first
+ * (by created_at, then by claim). The order only picks which saved answer to replay: which
+ * request adds the items never depends on it (see lib/list-webhook.ts).
+ */
+export async function get_webhook_requests(
+    list: Pick<List, 'id'>,
+    key: string,
+    since: string,
+    client: InvokeDB = db()
+): Promise<WebhookRequest[]> {
+    const rows = await client.query_all(TABLE.webhook_requests, {
+        filters: [
+            { column: 'list_id', op: 'eq', value: list.id },
+            { column: 'key', op: 'eq', value: key }
+        ]
+    });
+    const since_ms = Date.parse(since);
+    return rows
+        .filter(row => row.list_id === list.id && row.key === key)
+        .filter(row => Date.parse(str(row.created_at)) >= since_ms)
+        .map(row => ({
+            id: row._id,
+            claim: str(row.claim),
+            status: Number(row.status) || 0,
+            response: str(row.response),
+            created_at: str(row.created_at)
+        }))
+        .sort((a, b) => {
+            const by_time = Date.parse(a.created_at) - Date.parse(b.created_at);
+            return by_time || (a.claim < b.claim ? -1 : a.claim > b.claim ? 1 : 0);
+        });
+}
+
+/** Records that a request with this key is being handled (status 0), under a random `claim`. */
+export async function claim_webhook_request(
+    list: Pick<List, 'id'>,
+    key: string,
+    claim: string,
+    now: string,
+    client: InvokeDB = db()
+): Promise<void> {
+    await client.insert(TABLE.webhook_requests, [
+        { list_id: list.id, key, claim, status: 0, created_at: now }
+    ]);
+}
+
+/** Saves the response a request gave, for the next request with the same key. */
+export async function finish_webhook_request(
+    id: string,
+    status: number,
+    response: unknown,
+    client: InvokeDB = db()
+): Promise<void> {
+    await client.update(TABLE.webhook_requests, [
+        { _id: id, status, response: JSON.stringify(response) }
+    ]);
+}
+
+/** Forgets requests that added nothing, so the same key can be tried again. */
+export async function drop_webhook_requests(ids: string[], client: InvokeDB = db()): Promise<void> {
+    if (ids.length) await client.delete(TABLE.webhook_requests, ids);
 }

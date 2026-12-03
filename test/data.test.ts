@@ -163,6 +163,8 @@ test('create_list saves the owner', async () => {
     await create_list({ name: 'New', brief: 'b', fields: [] }, 'alice', db);
     const saved = db.tables.scout_lists.find(l => l.name === 'New');
     assert.equal(saved?.user_id, 'alice');
+    // Every new list gets its own webhook token
+    assert.match(String(saved?.webhook_token), /^[A-Za-z0-9_-]{43}$/);
     assert.deepEqual(
         (await get_lists('alice', db)).map(l => l.name).sort(),
         ['Alice list', 'New']
