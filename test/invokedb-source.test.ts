@@ -8,6 +8,7 @@ import {
     parse_columns_json,
     parse_delivery,
     parse_mapping_json,
+    reconcile_answer_columns,
     row_input,
     sign_delivery,
     validate_source_form,
@@ -141,6 +142,19 @@ test('the stored columns and mapping read back, and anything else reads as empty
     assert.deepEqual(parse_mapping_json('[]'), {});
     assert.deepEqual(parse_mapping_json(''), {});
     assert.equal(mapping_lines({ employees: 'Head count', ceo: 'CEO' }), 'employees | Head count\nceo | CEO');
+});
+
+test('reconcile_answer_columns keeps fields still on the list, matched case-insensitively', () => {
+    const mapping = { employees: 'Head count', ceo: 'Boss', website: 'Site' };
+    assert.deepEqual(reconcile_answer_columns(mapping, [{ name: 'Employees' }, { name: 'ceo' }, { name: 'new' }]), {
+        answer_columns: { Employees: 'Head count', ceo: 'Boss' },
+        dropped: ['website']
+    });
+    assert.deepEqual(reconcile_answer_columns(mapping, []), {
+        answer_columns: {},
+        dropped: ['employees', 'ceo', 'website']
+    });
+    assert.deepEqual(reconcile_answer_columns({}, [{ name: 'x' }]), { answer_columns: {}, dropped: [] });
 });
 
 const FIELDS = [{ name: 'employees' }, { name: 'CEO' }];
