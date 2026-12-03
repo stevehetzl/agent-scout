@@ -60,6 +60,50 @@ export function count_by_status(items: Record<string, unknown>[]): Record<ItemSt
     return counts;
 }
 
+/**
+ * How old a list's stored counts may get before they're counted again even with no change
+ * recorded since. InvokeDB has no conditional writes, so a count racing an item change (or a
+ * change whose mark failed to save) can leave them wrong; this bounds how long.
+ */
+export const MAX_COUNT_AGE_MS = 60 * 60 * 1000;
+
+/** The item counts stored on a list row, from their JSON text; null unless all four are there. */
+export function parse_counts(json: unknown): Record<ItemStatus, number> | null {
+    if (typeof json !== 'string' || !json.trim()) return null;
+    let value: unknown;
+    try {
+        value = JSON.parse(json);
+    } catch {
+        return null;
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const counts = {} as Record<ItemStatus, number>;
+    for (const status of ITEM_STATUSES) {
+        const n = (value as Record<string, unknown>)[status];
+        if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return null;
+        counts[status] = n;
+    }
+    return counts;
+}
+
+/**
+ * A list row's stored counts if they're still current at `now` (ms): counted after the list's
+ * items last changed and less than MAX_COUNT_AGE_MS ago. Null means count them again.
+ */
+export function current_counts(
+    row: Record<string, unknown>,
+    now: number
+): Record<ItemStatus, number> | null {
+    const counts = parse_counts(row.item_counts);
+    if (!counts) return null;
+    const counted = typeof row.counted_at === 'string' ? Date.parse(row.counted_at) : NaN;
+    if (!Number.isFinite(counted) || counted > now || now - counted >= MAX_COUNT_AGE_MS) return null;
+    const changed_at = row.items_changed_at;
+    if (changed_at === undefined || changed_at === null || changed_at === '') return counts;
+    const changed = typeof changed_at === 'string' ? Date.parse(changed_at) : NaN;
+    return Number.isFinite(changed) && changed < counted ? counts : null;
+}
+
 /** A JSON object of answers (field name → value) from its stored text; {} when it isn't one. */
 export function parse_answers(json: unknown): Record<string, unknown> {
     if (typeof json !== 'string' || !json.trim()) return {};

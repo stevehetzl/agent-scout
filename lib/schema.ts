@@ -18,7 +18,10 @@ export const TABLES: Table[] = [
         // A list of things to research. `brief` says what to find out about each item; `fields`
         // is JSON text, [{name, type, description}] (lib/fields.ts). `user_id` is the owner's
         // scout_users `_id`: a list without one belongs to nobody. `webhook_token` is the secret in
-        // the list's webhook URL (32 random bytes, base64url); empty means the URL is off
+        // the list's webhook URL (32 random bytes, base64url); empty means the URL is off.
+        // `item_counts` is JSON text, status → how many items have it, as counted at `counted_at`;
+        // `items_changed_at` is when an item was last added or changed status. The home page
+        // recounts a list only when its counts are older than that change (lib/lists.ts)
         name: 'scout_lists',
         columns: [
             s('user_id'),
@@ -26,7 +29,10 @@ export const TABLES: Table[] = [
             s('brief'),
             s('fields'),
             s('webhook_token'),
-            d('created_at')
+            d('created_at'),
+            s('item_counts'),
+            d('counted_at'),
+            d('items_changed_at')
         ]
     },
     {
