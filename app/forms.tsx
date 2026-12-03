@@ -137,13 +137,15 @@ export function NewListForm({ can_manage }: { can_manage: boolean }) {
                 <fieldset className="field choice">
                     <legend>Who researches it</legend>
                     <label>
-                        <input type="radio" name="runner" value="managed" defaultChecked={runner !== 'local'} />{' '}
-                        Docket, on Claude Managed Agents (the app&apos;s API key)
+                        <input type="radio" name="runner" value="managed" defaultChecked={runner !== 'local'} />
+                        <span>Docket, on Claude Managed Agents (the app&apos;s API key)</span>
                     </label>
                     <label>
-                        <input type="radio" name="runner" value="local" defaultChecked={runner === 'local'} />{' '}
-                        Your own runner, with your Claude subscription (
-                        <Link href="/settings">runner tokens</Link>)
+                        <input type="radio" name="runner" value="local" defaultChecked={runner === 'local'} />
+                        <span>
+                            Your own runner, with your Claude subscription (
+                            <Link href="/settings">runner tokens</Link>)
+                        </span>
                     </label>
                 </fieldset>
             ) : (
