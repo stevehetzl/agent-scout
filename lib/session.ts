@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
     allowed_logins,
+    assert_not_demo,
     is_allowed,
     session_secret,
     sign_session,
@@ -13,7 +14,8 @@ import {
 
 // The signed-in user, from a signed, http-only, SameSite=Lax cookie (lib/auth.ts signs it with
 // DOCKET_SESSION_SECRET). The allow-list is checked on every request, so taking a login off
-// DOCKET_ALLOWED_LOGINS shuts them out at once.
+// DOCKET_ALLOWED_LOGINS shuts them out at once. A demo session (See the demo, app/auth/demo) is
+// the shared demo user's: it needs no allow-list, and it can only read (require_writer).
 
 export const SESSION_COOKIE = 'docket_session';
 export const STATE_COOKIE = 'docket_oauth_state';
@@ -31,6 +33,7 @@ export async function viewer(): Promise<Viewer> {
     if (!token) return { status: 'signed-out' };
     const user = verify_session(token, session_secret(process.env.DOCKET_SESSION_SECRET));
     if (!user) return { status: 'signed-out' };
+    if (user.demo) return { status: 'ok', user };
     if (!is_allowed(user.login, allowed_logins(process.env.DOCKET_ALLOWED_LOGINS))) {
         return { status: 'not-invited', login: user.login };
     }
@@ -46,6 +49,15 @@ export async function require_user(): Promise<SessionUser> {
     if (v.status === 'signed-out') redirect('/signin');
     if (v.status === 'not-invited') redirect('/not-invited');
     return v.user;
+}
+
+/**
+ * The signed-in user who may change things: require_user, and a demo session is refused with a
+ * DemoReadOnlyError (lib/auth.ts assert_not_demo). Every server action that writes, or that starts
+ * research or a search, starts with this instead of require_user.
+ */
+export async function require_writer(): Promise<SessionUser> {
+    return assert_not_demo(await require_user());
 }
 
 export async function start_session(user: SessionUser): Promise<void> {

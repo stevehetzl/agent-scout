@@ -14,9 +14,17 @@ import {
     Suggestions,
     WebhookPanel
 } from '../../forms';
+import { AutoRefresh } from '../../auto-refresh';
 import { Empty, Loading, StatusCounts, StatusPill } from '../../ui';
-import { get_items, get_latest_discovery, get_list, type Discovery, type Item } from '@/lib/data';
-import { is_running } from '@/lib/discovery-session';
+import {
+    get_items,
+    get_latest_discovery,
+    get_list,
+    type Discovery,
+    type Item,
+    type List
+} from '@/lib/data';
+import { is_busy, is_running } from '@/lib/discovery-session';
 import { field_lines } from '@/lib/fields';
 import { invokedb_webhook_url, mapping_lines } from '@/lib/invokedb-source';
 import { count_by_status } from '@/lib/lists';
@@ -49,8 +57,12 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     const waiting = items.filter(item => item.status === 'new').length;
     const failed = items.filter(item => item.status === 'failed').length;
     const origin = request_origin(await headers());
+    // The demo is read only: none of the controls that write or start research or a search, and
+    // no refreshing (its `researching` items are sample data that never finish)
+    const demo = !!user.demo;
     return (
         <>
+            <AutoRefresh active={!demo && is_busy(items, discovery)} />
             <div className="page-head">
                 <div>
                     <h1>{list.name}</h1>
@@ -66,6 +78,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                     name={list.name}
                     brief={list.brief}
                     fields={field_lines(list.fields)}
+                    read_only={demo}
                 >
                     <p className="brief-text">{list.brief}</p>
                     {list.fields.length > 0 && (
@@ -86,7 +99,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
             </section>
 
             {/* Finding items runs on the app's key, so only for the logins in DOCKET_MANAGED_LOGINS */}
-            {can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS) && (
+            {!demo && can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS) && (
                 <section className="section card" aria-labelledby="find-heading">
                     <h2 id="find-heading">Find items</h2>
                     <p className="card-sub">
@@ -104,23 +117,34 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                     </h2>
                 </div>
                 {list.runner === 'local' ? (
-                    <p className="muted small">
-                        Researched by your own runner: new items are queued until it claims them.{' '}
-                        <Link href="/settings">Runner tokens</Link>
-                    </p>
+                    !demo && (
+                        <p className="muted small">
+                            Researched by your own runner: new items are queued until it claims them.{' '}
+                            <Link href="/settings">Runner tokens</Link>
+                        </p>
+                    )
                 ) : (
-                    waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />
+                    !demo && waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />
                 )}
-                {failed > 0 && <RetryFailedButton list_id={list.id} failed={failed} />}
+                {!demo && failed > 0 && <RetryFailedButton list_id={list.id} failed={failed} />}
                 {items.length === 0 ? (
                     <Empty title="No items yet">
                         Add some below, one per line, or send them to the list&apos;s webhook URL.
                     </Empty>
                 ) : (
-                    <ItemRows items={items} />
+                    <ItemRows items={items} demo={demo} />
                 )}
             </section>
 
+            {!demo && <ItemSources list={list} origin={origin} />}
+        </>
+    );
+}
+
+/** The ways to add items: by hand, the list's webhook URL and a watched InvokeDB table. */
+function ItemSources({ list, origin }: { list: List; origin: string }) {
+    return (
+        <>
             <div className="section grid-2">
                 <section className="card" aria-labelledby="add-heading">
                     <h2 id="add-heading">Add items</h2>
@@ -173,7 +197,7 @@ function FindItems({ list_id, discovery }: { list_id: string; discovery: Discove
             {discovery && running && (
                 <p className="callout callout-info" role="status">
                     Looking for up to {discovery.count}: “{discovery.request}”. The suggestions appear
-                    here when the search ends, usually within a few minutes: reload to see them.
+                    here on their own when the search ends, usually within a few minutes.
                 </p>
             )}
             {discovery?.status === 'failed' && (
@@ -229,7 +253,7 @@ function item_budget_usd(): number | null {
     }
 }
 
-function ItemRows({ items }: { items: Item[] }) {
+function ItemRows({ items, demo }: { items: Item[]; demo: boolean }) {
     return (
         <ul className="rows">
             <li className="row rows-head" aria-hidden="true">
@@ -244,7 +268,7 @@ function ItemRows({ items }: { items: Item[] }) {
                     </Link>
                     <span>
                         <StatusPill status={item.status} />
-                        {item.status === 'failed' && <RetryItemButton item_id={item.id} />}
+                        {item.status === 'failed' && !demo && <RetryItemButton item_id={item.id} />}
                     </span>
                     {item.status === 'failed' ? (
                         <span className="row-summary is-error">

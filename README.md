@@ -8,7 +8,8 @@ what you want to know about each. An AI agent researches every item on the web a
 the findings, each with its sources. Items can also be added by hand, by a webhook, or as rows of
 an InvokeDB table the list watches.
 
-Live at **https://docket.stevehetzel.com** (invite only, sign in with GitHub). The plan is in
+Live at **https://docket.stevehetzel.com** (invite only, sign in with GitHub, or press **See the
+demo** for sample lists, read only, no sign-in). The plan is in
 [docs/PLAN.md](docs/PLAN.md) and the work is on the
 [board](https://github.com/users/stevehetzl/projects/6).
 
@@ -20,11 +21,13 @@ its source, a quote and how sure the agent is:
 ![A researched item: summary, answers and findings with sources](docs/screenshots/item.png)
 
 <details>
-<summary>More screenshots: your lists, signing in</summary>
+<summary>More screenshots: your lists, signing in, the demo</summary>
 
 ![Your lists, each with its progress, and the form for a new list](docs/screenshots/lists.png)
 
-![Sign in with GitHub](docs/screenshots/signin.png)
+![Sign in with GitHub, or see the demo](docs/screenshots/signin.png)
+
+![The demo: a sample list with items in every state, read only, under the demo bar](docs/screenshots/demo.png)
 
 </details>
 
@@ -155,6 +158,32 @@ The app asks GitHub for no scopes (the public profile only) and doesn't keep Git
 stores the user's GitHub id and login in `docket_users`, and keeps them signed in for 7 days with
 a signed, http-only, `SameSite=Lax` cookie. Lists made before sign-in existed have no owner, so
 nobody sees them; to keep one, set its `user_id` in InvokeDB to the owner's `docket_users` `_id`.
+
+## The demo
+
+**See the demo** on the sign-in page opens Docket without GitHub: it starts a session for one
+shared demo user (a `docket_users` row with `demo` 1), not checked against
+`DOCKET_ALLOWED_LOGINS`, and shows its sample lists, items and findings. Everything in it is read
+only:
+
+- Every server action that writes or starts research or a search refuses a demo session on the
+  server (`require_writer()` in `lib/session.ts`, which calls `assert_not_demo` in `lib/auth.ts`),
+  and the pages hide those controls and show a "Demo: read only" bar.
+- The demo lists (`demo` 1) are never researched, searched or written back, and their webhook URL
+  and InvokeDB watch refuse deliveries, whatever their items' statuses.
+
+Make or reset it with the app's read-write `INVOKEDB_API_KEY` in `.env.local`, after
+`npm run setup-tables` (which adds the `demo` columns):
+
+```sh
+npm run seed-demo -- --dry-run   # check the data and print what it would write
+npm run seed-demo                # make the demo user if needed, and reset its lists to the data
+```
+
+The data is fixed, written by hand in [scripts/demo-data.json](scripts/demo-data.json) (fictional
+companies, products and venues, with sources on the reserved `.example` domain), never produced
+by research. Rerunning the script deletes the demo user's lists and writes them again; nothing
+else is touched. Until it has run, See the demo says the demo isn't available.
 
 ## Set up the research agent
 

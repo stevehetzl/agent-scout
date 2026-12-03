@@ -49,6 +49,7 @@ export const CLAIM_PREFIX = 'claim:';
 async function claim(item_id: string, db: InvokeDB): Promise<Item | null> {
     const before = await get_item_for_research(item_id, db);
     if (!before || before.item.status !== 'new') return null;
+    if (before.list?.demo) return null; // a demo list's items are never researched
     const token = CLAIM_PREFIX + randomUUID();
     await update_item(before.item, { status: 'researching', session_id: token, error: '' }, db);
     const after = await get_item_for_research(item_id, db);
@@ -119,12 +120,14 @@ export async function start_research(
  * budget for every session still running and every one about to start. Returns how many started,
  * how many are still waiting after them, and whether the cap held any back. Only a `managed` list
  * whose owner's login is in DOCKET_MANAGED_LOGINS starts anything (`not_allowed` otherwise): one
- * person's key never researches another person's items.
+ * person's key never researches another person's items. A demo list starts nothing and calls
+ * nothing: its `new` items are sample data.
  */
 export async function start_next_batch(
-    list: Pick<List, 'id' | 'user_id' | 'runner' | 'brief' | 'fields'>,
+    list: Pick<List, 'id' | 'user_id' | 'runner' | 'brief' | 'fields'> & Partial<Pick<List, 'demo'>>,
     given: ResearchDeps = {}
 ): Promise<{ started: number; waiting: number; capped: boolean; not_allowed?: boolean }> {
+    if (list.demo) return { started: 0, waiting: 0, capped: false };
     // A `local` list's items wait for its owner's runner: nothing here calls Anthropic for them
     if (list.runner === 'local') return { started: 0, waiting: 0, capped: false };
     // The app's key researches only the lists of the logins in DOCKET_MANAGED_LOGINS
@@ -189,7 +192,7 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
     // Not one of the app's research sessions: a discovery's, or nothing the app knows
     if (!item_id) return handle_discovery_session(session, { client, db });
     const found = await get_item_for_research(item_id, db);
-    if (!found) return 'ignored';
+    if (!found || found.list?.demo) return 'ignored'; // a demo list's items are sample data
     const { item } = found;
     if (item.status === 'done' || item.status === 'failed') return 'duplicate';
     // An item that went back to `new`, or that a later session researches, isn't this session's

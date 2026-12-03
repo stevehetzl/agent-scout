@@ -27,7 +27,9 @@ export const TABLES: Table[] = [
         // field → column mapping for writing answers back (JSON object), and the user's API key and
         // the webhook's signing secret, both encrypted (lib/crypto.ts). Empty means not watching.
         // `runner` is how its items are researched: `managed` (Managed Agents with the app's key;
-        // empty means managed too) or `local` (its owner's own runner, lib/runner.ts)
+        // empty means managed too) or `local` (its owner's own runner, lib/runner.ts).
+        // `demo` is 1 on the demo user's lists (scripts/seed-demo.mjs): read only, and never
+        // researched, searched, written back or reached by a webhook
         name: 'docket_lists',
         columns: [
             s('user_id'),
@@ -44,7 +46,8 @@ export const TABLES: Table[] = [
             s('invokedb_answer_columns'),
             s('invokedb_key'),
             s('invokedb_secret'),
-            s('runner')
+            s('runner'),
+            n('demo')
         ]
     },
     {
@@ -86,9 +89,10 @@ export const TABLES: Table[] = [
     },
     {
         // Someone who signed in with GitHub. `github_id` is GitHub's numeric user id, which stays
-        // the same when the login changes
+        // the same when the login changes. `demo` is 1 on the one shared demo user (See the demo,
+        // made by scripts/seed-demo.mjs with github_id 0): nobody signs in as it with GitHub
         name: 'docket_users',
-        columns: [n('github_id'), s('login'), d('created_at')]
+        columns: [n('github_id'), s('login'), d('created_at'), n('demo')]
     },
     {
         // A POST to a list's webhook URL that came with an Idempotency-Key, kept 24 hours so the

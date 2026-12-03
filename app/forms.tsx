@@ -224,6 +224,7 @@ export function EditList({
     name,
     brief,
     fields,
+    read_only,
     children
 }: {
     list_id: string;
@@ -231,6 +232,8 @@ export function EditList({
     brief: string;
     /** The fields as `name | type | description` lines. */
     fields: string;
+    /** No Edit button (the demo). */
+    read_only?: boolean;
     children: ReactNode;
 }) {
     const [editing, set_editing] = useState(false);
@@ -239,7 +242,7 @@ export function EditList({
         <>
             <div className="section-head">
                 <h2 id="brief-heading">{editing ? 'Edit the list' : 'What to find out'}</h2>
-                {!editing && (
+                {!editing && !read_only && (
                     <button type="button" className="btn-small" onClick={() => set_editing(true)}>
                         Edit
                     </button>

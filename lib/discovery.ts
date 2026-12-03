@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { DEMO_READ_ONLY } from './auth.ts';
 import { month_spend, resolve_deps, why, type ResearchClient, type ResearchDeps } from './agent-client.ts';
 import {
     add_items,
@@ -58,12 +59,14 @@ export const NOT_MANAGED =
  * the monthly cap. The discovery row is saved before the session is made, and marked `failed` if
  * the session can't be made. The finder runs on the app's key, so only a list whose owner's login
  * is in DOCKET_MANAGED_LOGINS can search: one person's key never works for another person's list.
+ * A demo list is refused before anything is called.
  */
 export async function start_discovery(
-    list: Pick<List, 'id' | 'user_id'>,
+    list: Pick<List, 'id' | 'user_id'> & Partial<Pick<List, 'demo'>>,
     input: DiscoveryRequest,
     given: ResearchDeps = {}
 ): Promise<Started> {
+    if (list.demo) return { ok: false, error: DEMO_READ_ONLY };
     // Checked before any Anthropic client is made or anything is written
     const store = given.db ?? default_db();
     const login = await get_user_login(list.user_id, store);
@@ -197,11 +200,12 @@ export type Added ={ ok: true; added: number; skipped: number } | { ok: false; e
  * starts the research.
  */
 export async function add_suggestions(
-    list: Pick<List, 'id'> & Partial<Pick<List, 'runner'>>,
+    list: Pick<List, 'id'> & Partial<Pick<List, 'runner' | 'demo'>>,
     discovery_id: string,
     picked: number[],
     db: InvokeDB
 ): Promise<Added> {
+    if (list.demo) return { ok: false, error: DEMO_READ_ONLY };
     const discovery = await get_discovery(discovery_id, list, db);
     if (!discovery) return { ok: false, error: 'Those suggestions no longer exist.' };
     if (discovery.status === 'added') return { ok: false, error: 'These suggestions were already added.' };

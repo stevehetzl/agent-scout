@@ -32,11 +32,12 @@ import {
     new_runner_token,
     token_name
 } from '@/lib/runner';
-import { end_session, require_user } from '@/lib/session';
+import { end_session, require_writer } from '@/lib/session';
 import { new_webhook_token } from '@/lib/webhook';
 
-// Every action that touches lists starts with require_user(): an action is a public endpoint,
-// whatever page its form is on.
+// Every action that touches lists starts with require_writer(): an action is a public endpoint,
+// whatever page its form is on. It refuses a demo session (read only) before anything else runs;
+// test/demo.test.ts calls every action here as the demo and expects that refusal.
 
 export type FormState = {
     errors: string[];
@@ -60,7 +61,7 @@ function log_failure(what: string, e: unknown) {
 }
 
 export async function create_list_action(_prev: FormState, form: FormData): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = {
         name: text(form, 'name'),
         brief: text(form, 'brief'),
@@ -149,7 +150,7 @@ export async function find_items_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = { request: text(form, 'request'), count: text(form, 'count') };
     const checked = validate_discovery_form(values);
     if (!checked.ok) return { errors: checked.errors, values };
@@ -168,7 +169,7 @@ export async function find_items_action(
         errors: [],
         message:
             `Looking for up to ${checked.value.count}. The suggestions appear on this page when the ` +
-            'search ends, usually within a few minutes: reload to see them.',
+            'search ends, usually within a few minutes.',
         values
     };
 }
@@ -180,7 +181,7 @@ export async function add_suggestions_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const picked = form
         .getAll('pick')
         .map(v => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : -1));
@@ -219,7 +220,7 @@ export async function add_suggestions_action(
 
 /** Puts the waiting suggestions away without adding any. */
 export async function dismiss_suggestions_action(list_id: string, discovery_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     try {
         const list = await get_list(list_id, user.id);
         if (!list) return { errors: ['That list no longer exists.'] };
@@ -235,14 +236,15 @@ export async function dismiss_suggestions_action(list_id: string, discovery_id: 
 /**
  * Changes a list's name, brief and fields, with the same checks as making one. Only its owner can:
  * another user's list reads as missing. Items researched from now on use the new brief and fields;
- * those already done keep their findings, and answers to a field taken away stay saved.
+ * those already done keep their findings, and answers to a field taken away stay saved. A field
+ * taken away is dropped from the watched InvokeDB table's answer mapping, and the message says so.
  */
 export async function update_list_action(
     list_id: string,
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = { name: text(form, 'name'), brief: text(form, 'brief'), fields: text(form, 'fields') };
     let result: EditListResult;
     try {
@@ -254,9 +256,14 @@ export async function update_list_action(
     }
     if (!result.ok) return { errors: result.errors, values };
     refresh();
+    const dropped = result.dropped_answer_columns;
     return {
         errors: [],
-        message: 'Saved. Items researched from now on use these.',
+        message:
+            'Saved. Items researched from now on use these.' +
+            (dropped.length
+                ? ` No longer written back to InvokeDB: ${dropped.map(f => `"${f}"`).join(', ')} (taken away from the fields).`
+                : ''),
         values: { ...result.value, fields: field_lines(result.value.fields) }
     };
 }
@@ -266,7 +273,7 @@ export async function add_items_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = { items: text(form, 'items') };
     const checked = parse_item_lines(values.items);
     if (!checked.ok) return { errors: checked.errors, values };
@@ -352,7 +359,7 @@ async function research_next(list: List): Promise<string> {
 
 /** The Research button: starts the next batch of the list's new items. */
 export async function research_action(list_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     let list: List | null;
     try {
         list = await get_list(list_id, user.id);
@@ -399,19 +406,19 @@ async function retry(what: string, run: () => Promise<RetryResult>): Promise<For
 
 /** The Retry button on a failed item: back to `new`, then the list's next batch starts. */
 export async function retry_item_action(item_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     return retry('retry item', () => retry_item(item_id, user.id));
 }
 
 /** The Retry failed button: the list's failed items (at most 10) back to `new`, then research. */
 export async function retry_failed_action(list_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     return retry('retry failed items', () => retry_failed_items(list_id, user.id));
 }
 
 /** Gives the list a new webhook token (or its first one): the old URL stops working at once. */
 export async function rotate_webhook_token_action(list_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     try {
         const list = await get_list(list_id, user.id);
         if (!list) return { errors: ['That list no longer exists.'] };
@@ -434,7 +441,7 @@ export async function save_invokedb_source_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     // Never the key or the secret: they aren't given back to the browser, even after an error
     const values = {
         table: text(form, 'table'),
@@ -519,7 +526,7 @@ export async function save_invokedb_source_action(
 
 /** Stops the list watching its InvokeDB table, and forgets the key and the secret. */
 export async function disconnect_invokedb_action(list_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     try {
         const list = await get_list(list_id, user.id);
         if (!list) return { errors: ['That list no longer exists.'] };
@@ -540,7 +547,7 @@ export async function disconnect_invokedb_action(list_id: string): Promise<FormS
  * answer once (`token`) and never again.
  */
 export async function create_runner_token_action(_prev: FormState, form: FormData): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = { name: text(form, 'name') };
     const name = token_name(values.name);
     if (!name.ok) return { errors: name.errors, values };
@@ -568,7 +575,7 @@ export async function create_runner_token_action(_prev: FormState, form: FormDat
 
 /** Revokes one of the signed-in user's runner tokens: a runner using it is refused at once. */
 export async function revoke_runner_token_action(token_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     try {
         // Another user's token reads as missing
         if (!(await delete_runner_token(token_id, user.id))) {

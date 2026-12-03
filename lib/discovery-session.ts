@@ -41,7 +41,19 @@ export function is_running(
     return Number.isFinite(started) && now - started < MAX_FINDING_MS;
 }
 
-export type DiscoveryRequest = { request: string; count: number };
+/**
+ * Whether a list page has work under way whose result arrives by webhook: an item `researching`
+ * or its latest search still running. The page refreshes itself while this holds.
+ */
+export function is_busy(
+    items: readonly { status: string }[],
+    discovery: { status: string; created_at: string } | null | undefined,
+    now: number = Date.now()
+): boolean {
+    return items.some(item => item.status === 'researching') || is_running(discovery, now);
+}
+
+export type DiscoveryRequest ={ request: string; count: number };
 
 /** The Find items form (what to look for, how many), checked. An empty count is the default. */
 export function validate_discovery_form(form: { request?: unknown; count?: unknown }): Checked<DiscoveryRequest> {

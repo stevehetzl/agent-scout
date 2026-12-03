@@ -47,6 +47,11 @@ export type List = {
     source: InvokeDBSource | null;
     /** How its items are researched: Managed Agents, or its owner's runner (lib/runner.ts). */
     runner: ListRunner;
+    /**
+     * One of the demo user's lists (`demo` 1): read only. Research, searches, write-back and the
+     * webhooks leave it alone, whatever its items' statuses.
+     */
+    demo: boolean;
 };
 export type ListSummary = List & { counts: Record<ItemStatus, number>; total: number };
 export type Item = {
@@ -89,7 +94,8 @@ function to_list(row: Row): List {
         webhook_token: str(row.webhook_token),
         created_at: str(row.created_at),
         source: to_source(row),
-        runner: list_runner(row.runner)
+        runner: list_runner(row.runner),
+        demo: row.demo === 1
     };
 }
 
@@ -160,15 +166,24 @@ export async function get_lists(user_id: string, client: InvokeDB = db()): Promi
     return Promise.all(
         mine.map(async row => {
             const list = to_list(row);
-            const counts = current_counts(row, now) ?? (await count_items(list.id, client));
+            // A demo list is never written, not even its counts: they're counted on each view
+            const counts =
+                current_counts(row, now) ?? (await count_items(list.id, client, !list.demo));
             const total = ITEM_STATUSES.reduce((sum, s) => sum + counts[s], 0);
             return { ...list, counts, total };
         })
     );
 }
 
-/** Counts a list's items by status and saves the counts on the list (a failed save is logged). */
-async function count_items(list_id: string, client: InvokeDB): Promise<Record<ItemStatus, number>> {
+/**
+ * Counts a list's items by status and, if `save`, saves the counts on the list (a failed save is
+ * logged).
+ */
+async function count_items(
+    list_id: string,
+    client: InvokeDB,
+    save: boolean
+): Promise<Record<ItemStatus, number>> {
     // Taken before reading, so a change landing during the read is newer than the count
     const counted_at = new Date().toISOString();
     const items = await client.query_all(TABLE.items, {
@@ -176,6 +191,7 @@ async function count_items(list_id: string, client: InvokeDB): Promise<Record<It
         fields: ['list_id', 'status']
     });
     const counts = count_by_status(items.filter(item => item.list_id === list_id));
+    if (!save) return counts;
     try {
         await client.update(TABLE.lists, [
             { _id: list_id, item_counts: JSON.stringify(counts), counted_at }
@@ -262,10 +278,18 @@ export function first_status(list: Partial<Pick<List, 'runner'>>): ItemStatus {
 export async function update_list(
     list: Pick<List, 'id'>,
     input: ListInput,
-    client: InvokeDB = db()
+    client: InvokeDB = db(),
+    /** The watched table's new field → column mapping, saved with the fields; omitted keeps it. */
+    answer_columns?: Record<string, string>
 ): Promise<void> {
     await client.update(TABLE.lists, [
-        { _id: list.id, name: input.name, brief: input.brief, fields: JSON.stringify(input.fields) }
+        {
+            _id: list.id,
+            name: input.name,
+            brief: input.brief,
+            fields: JSON.stringify(input.fields),
+            ...(answer_columns ? { invokedb_answer_columns: JSON.stringify(answer_columns) } : {})
+        }
     ]);
 }
 
@@ -356,6 +380,20 @@ export async function upsert_user(
     return row._id;
 }
 
+/**
+ * The shared demo user (`demo` 1, made by scripts/seed-demo.mjs) for See the demo, or null when
+ * the demo isn't set up. The oldest one if there are several. Only reads.
+ */
+export async function get_demo_user(client: InvokeDB = db()): Promise<{ id: string; login: string } | null> {
+    const rows = await client.query_all(TABLE.users, {
+        filters: [{ column: 'demo', op: 'eq', value: 1 }],
+        sort: [{ column: 'created_at', dir: 'asc' }]
+    });
+    // The filter is the database's; the check is ours
+    const row = rows.find(r => r.demo === 1);
+    return row ? { id: row._id, login: str(row.login) || 'demo' } : null;
+}
+
 /** Up to `limit` of a list's items still `new`, oldest first: the next ones to research. */
 export async function get_new_items(
     list: Pick<List, 'id'>,
@@ -431,15 +469,24 @@ export async function update_item(
 
 /**
  * Every item's status, cost and last change, across all users: what the monthly spending cap
- * (lib/research.ts) is checked against, since the cap is the app's, not one user's.
+ * (lib/research.ts) is checked against, since the cap is the app's, not one user's. Demo lists'
+ * rows are left out: their costs and statuses are sample data, not spending.
  */
 export async function get_spend_rows(client: InvokeDB = db()): Promise<SpendRow[]> {
-    const [items, discoveries] = await Promise.all([
-        client.query_all(TABLE.items, { fields: ['status', 'cost_usd', 'updated_at', 'session_id'] }),
-        client.query_all(TABLE.discoveries, { fields: ['status', 'cost_usd', 'finished_at'] })
+    const [items, discoveries, demo_lists] = await Promise.all([
+        client.query_all(TABLE.items, {
+            fields: ['list_id', 'status', 'cost_usd', 'updated_at', 'session_id']
+        }),
+        client.query_all(TABLE.discoveries, { fields: ['list_id', 'status', 'cost_usd', 'finished_at'] }),
+        client.query_all(TABLE.lists, {
+            filters: [{ column: 'demo', op: 'eq', value: 1 }],
+            fields: ['demo']
+        })
     ]);
+    const demo = new Set(demo_lists.filter(row => row.demo === 1).map(row => row._id));
+    const real = (row: Row) => !demo.has(str(row.list_id));
     return [
-        ...items.map(row => ({
+        ...items.filter(real).map(row => ({
             kind: 'item' as const,
             status: str(row.status),
             cost_usd: cost(row.cost_usd),
@@ -447,7 +494,7 @@ export async function get_spend_rows(client: InvokeDB = db()): Promise<SpendRow[
             // Claimed by a runner: researched on its owner's subscription, not the app's key
             local: str(row.session_id).startsWith(RUNNER_CLAIM_PREFIX)
         })),
-        ...discoveries.map(row => ({
+        ...discoveries.filter(real).map(row => ({
             kind: 'discovery' as const,
             status: str(row.status),
             cost_usd: cost(row.cost_usd),

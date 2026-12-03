@@ -17,6 +17,11 @@ export default function SignInPage({ searchParams }: PageProps<'/signin'>) {
                     <GitHubIcon />
                     Sign in with GitHub
                 </a>
+                {/* A POST to a route that starts a read-only session for the shared demo user */}
+                <form action="/auth/demo" method="post" className="hero-form">
+                    <button className="btn">See the demo</button>
+                </form>
+                <p className="faint small">The demo shows sample lists, read only. No sign-in needed.</p>
                 <ol className="hero-steps">
                     {STEPS.map(step => (
                         <li key={step}>{step}</li>
@@ -29,11 +34,14 @@ export default function SignInPage({ searchParams }: PageProps<'/signin'>) {
 
 async function Failed({ searchParams }: Pick<PageProps<'/signin'>, 'searchParams'>) {
     const { error } = await searchParams;
-    return error ? (
+    if (!error) return null;
+    return (
         <p className="callout callout-danger" role="alert">
-            Signing in didn&apos;t work. Try again.
+            {error === 'demo'
+                ? "The demo isn't available right now. Try again later."
+                : "Signing in didn't work. Try again."}
         </p>
-    ) : null;
+    );
 }
 
 function GitHubIcon() {
