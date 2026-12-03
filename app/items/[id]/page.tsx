@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
+import { Empty, Loading, StatusPill } from '../../ui';
 import { get_findings, get_item } from '@/lib/data';
 import { console_session_url } from '@/lib/research-session';
 import { require_user } from '@/lib/session';
@@ -9,7 +10,7 @@ import { require_user } from '@/lib/session';
 export default function ItemPage({ params }: PageProps<'/items/[id]'>) {
     return (
         <main>
-            <Suspense fallback={<p className="muted">Loading the item…</p>}>
+            <Suspense fallback={<Loading label="Loading the item…" kind="item" />}>
                 <ItemView params={params} />
             </Suspense>
         </main>
@@ -25,78 +26,102 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
     if (!item) notFound();
     const findings = await get_findings(item);
     const answers = Object.entries(item.answers);
+    const pending_text = item.status === 'researching' ? 'Being researched…' : 'Not researched yet.';
     return (
         <>
-            <p>
-                <Link href={`/lists/${encodeURIComponent(item.list_id)}`}>← The list</Link>
-            </p>
-            <h1 className="pre">{item.input}</h1>
-            <p>
-                <span className={`status status-${item.status}`}>{item.status}</span>
-            </p>
-            {item.error && <p className="errors">{item.error}</p>}
-            {item.status === 'failed' && item.session_id && (
-                <p>
-                    <a href={console_session_url(item.session_id)} rel="noopener noreferrer">
-                        The session in the Console
-                    </a>
-                </p>
+            <Link href={`/lists/${encodeURIComponent(item.list_id)}`} className="crumb">
+                ← The list
+            </Link>
+            <div className="page-head">
+                <div>
+                    <h1 className="pre">{item.input}</h1>
+                    <div className="meta">
+                        <StatusPill status={item.status} />
+                        {item.cost_usd !== null && (
+                            <span>Research cost: ${item.cost_usd.toFixed(2)} (list price)</span>
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            {(item.error || (item.status === 'failed' && item.session_id)) && (
+                <div className="callout callout-danger" role="alert">
+                    {item.error && <p>{item.error}</p>}
+                    {item.status === 'failed' && item.session_id && (
+                        <p>
+                            <a href={console_session_url(item.session_id)} rel="noopener noreferrer">
+                                The session in the Console
+                            </a>
+                        </p>
+                    )}
+                </div>
             )}
-            {item.cost_usd !== null && (
-                <p className="muted">Research cost: ${item.cost_usd.toFixed(2)} (list price)</p>
-            )}
-            <h2>Summary</h2>
-            <p className={item.summary ? 'pre' : 'muted'}>
-                {item.summary || (item.status === 'researching' ? 'Being researched…' : 'Not researched yet.')}
-            </p>
-            <h2>Answers</h2>
-            {answers.length === 0 ? (
-                <p className="muted">None yet.</p>
-            ) : (
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Field</th>
-                            <th>Answer</th>
-                        </tr>
-                    </thead>
-                    <tbody>
+
+            <section className="section card" aria-labelledby="summary-heading">
+                <h2 id="summary-heading">Summary</h2>
+                <p className={item.summary ? 'summary-text' : 'muted'}>{item.summary || pending_text}</p>
+            </section>
+
+            <section className="section" aria-labelledby="answers-heading">
+                <div className="section-head">
+                    <h2 id="answers-heading">
+                        Answers<span className="count">{answers.length}</span>
+                    </h2>
+                </div>
+                {answers.length === 0 ? (
+                    <Empty small>No answers yet.</Empty>
+                ) : (
+                    <dl className="answers">
                         {answers.map(([name, value]) => (
-                            <tr key={name}>
-                                <td>
-                                    <strong>{name}</strong>
-                                </td>
-                                <td className={value === null ? 'muted' : undefined}>
+                            <div key={name} style={{ display: 'contents' }}>
+                                <dt>{name}</dt>
+                                <dd className={value === null || value === undefined ? 'not-found' : undefined}>
                                     {answer_text(value)}
-                                </td>
-                            </tr>
+                                </dd>
+                            </div>
                         ))}
-                    </tbody>
-                </table>
-            )}
-            <h2>Findings</h2>
-            {findings.length === 0 ? (
-                <p className="muted">None yet.</p>
-            ) : (
-                <ul>
-                    {findings.map(f => (
-                        <li key={f.id}>
-                            {f.claim}{' '}
-                            <span className={`confidence confidence-${f.confidence}`}>
-                                {f.confidence} confidence
-                            </span>
-                            {f.quote && <blockquote>{f.quote}</blockquote>}
-                            {safe_url(f.source_url) ? (
-                                <a href={safe_url(f.source_url)} rel="noopener noreferrer nofollow">
-                                    {f.source_title || f.source_url}
-                                </a>
-                            ) : (
-                                f.source_title && <span className="muted">{f.source_title}</span>
-                            )}
-                        </li>
-                    ))}
-                </ul>
-            )}
+                    </dl>
+                )}
+            </section>
+
+            <section className="section" aria-labelledby="findings-heading">
+                <div className="section-head">
+                    <h2 id="findings-heading">
+                        Findings<span className="count">{findings.length}</span>
+                    </h2>
+                </div>
+                {findings.length === 0 ? (
+                    <Empty small>No findings yet.</Empty>
+                ) : (
+                    <ul className="findings">
+                        {findings.map(f => {
+                            const url = safe_url(f.source_url);
+                            return (
+                                <li key={f.id} className="card finding">
+                                    <div className="finding-claim">
+                                        <span>{f.claim}</span>
+                                        {f.confidence && (
+                                            <span className={`confidence confidence-${f.confidence}`}>
+                                                {f.confidence}
+                                                <span className="sr-only"> confidence</span>
+                                            </span>
+                                        )}
+                                    </div>
+                                    {f.quote && <blockquote className="quote">{f.quote}</blockquote>}
+                                    {url ? (
+                                        <a href={url} className="source" rel="noopener noreferrer nofollow">
+                                            <span>{f.source_title || f.source_url} ↗</span>
+                                            <span className="host">{new URL(url).host}</span>
+                                        </a>
+                                    ) : (
+                                        f.source_title && <span className="source muted">{f.source_title}</span>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+            </section>
         </>
     );
 }
