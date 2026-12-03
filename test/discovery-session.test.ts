@@ -4,6 +4,7 @@ import {
     build_discovery_message,
     DEFAULT_DISCOVERY_COUNT,
     DISCOVERY_READER,
+    is_busy,
     is_running,
     MAX_DISCOVERY_COUNT,
     MAX_FINDING_MS,
@@ -222,4 +223,16 @@ test('a search is running while finding, for at most an hour', () => {
     assert.equal(is_running({ status: 'finding', created_at: at(MAX_FINDING_MS) }, now), false);
     assert.equal(is_running({ status: 'done', created_at: at(0) }, now), false);
     assert.equal(is_running(null, now), false);
+});
+
+test('a list is busy while an item is researching or its search is running', () => {
+    const now = Date.parse('2026-12-15T10:00:00Z');
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    const idle = [{ status: 'new' }, { status: 'done' }, { status: 'failed' }];
+    assert.equal(is_busy(idle, null, now), false);
+    assert.equal(is_busy([], { status: 'done', created_at: at(0) }, now), false);
+    assert.equal(is_busy([...idle, { status: 'researching' }], null, now), true);
+    assert.equal(is_busy(idle, { status: 'finding', created_at: at(60_000) }, now), true);
+    // A search stuck past MAX_FINDING_MS no longer keeps the page refreshing
+    assert.equal(is_busy(idle, { status: 'finding', created_at: at(MAX_FINDING_MS) }, now), false);
 });
