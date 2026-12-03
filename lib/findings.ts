@@ -1,5 +1,6 @@
-// The research agent's result format: a JSON Schema (given to the agent in its system prompt)
-// and a hand-written validator for what comes back. Pure: no network, no keys.
+// The agents' result formats (the researcher's, then the finder's): a JSON Schema (given to the
+// agent in its system prompt) and a hand-written validator for what comes back. Pure: no network,
+// no keys.
 
 export const CONFIDENCE_LEVELS = ['high', 'medium', 'low'] as const;
 export type Confidence = (typeof CONFIDENCE_LEVELS)[number];
@@ -166,10 +167,119 @@ export function extractLastJsonObject(text: string): unknown | undefined {
     return last;
 }
 
-/** Pulls the last JSON object out of the agent's final message and validates it. */
-export function parseResearchResult(text: string): ParseResult {
+/** Pulls the last JSON object out of an agent's final message and checks it with `validate`. */
+function parseLast<T>(
+    text: string,
+    validate: (value: unknown) => { ok: true; value: T } | { ok: false; error: string }
+): { ok: true; value: T } | { ok: false; error: string } {
     const value = extractLastJsonObject(text);
     if (value === undefined) return { ok: false, error: 'no JSON object found in the agent\'s message' };
-    const result = validateResearchResult(value);
+    const result = validate(value);
     return result.ok ? result : { ok: false, error: `invalid result: ${result.error}` };
+}
+
+/** Pulls the last JSON object out of the agent's final message and validates it. */
+export function parseResearchResult(text: string): ParseResult {
+    return parseLast(text, validateResearchResult);
+}
+
+// The finder agent's result format (FINDER_SYSTEM_PROMPT in lib/research-agent.ts): the
+// candidates it found for a request, each a short name (what becomes the item's text), a one-line
+// reason and the page showing it exists and matches.
+
+/** Characters in a candidate's name at most (it becomes an item's text). */
+export const MAX_CANDIDATE_NAME = 200;
+/** Characters in a candidate's reason at most; a longer one is cut. */
+export const MAX_CANDIDATE_REASON = 500;
+/** Candidates in one result at most; more is refused rather than trusted. */
+export const MAX_CANDIDATES = 50;
+
+export interface Candidate {
+    name: string;
+    reason: string;
+    source_url: string;
+}
+
+export interface DiscoveryResult {
+    candidates: Candidate[];
+}
+
+export type DiscoveryParseResult = { ok: true; value: DiscoveryResult } | { ok: false; error: string };
+
+export const DISCOVERY_RESULT_SCHEMA = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    title: 'DiscoveryResult',
+    type: 'object',
+    additionalProperties: false,
+    required: ['candidates'],
+    properties: {
+        candidates: {
+            type: 'array',
+            description: 'The candidates found, best first. Empty when none could be confirmed.',
+            maxItems: MAX_CANDIDATES,
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['name', 'reason', 'source_url'],
+                properties: {
+                    name: {
+                        type: 'string',
+                        maxLength: MAX_CANDIDATE_NAME,
+                        description:
+                            'A short name that identifies the candidate on its own (e.g. maker and model).'
+                    },
+                    reason: { type: 'string', description: 'One line: why it matches the request.' },
+                    source_url: {
+                        type: 'string',
+                        format: 'uri',
+                        description: 'The http(s) URL of a page you read that shows it exists and matches.'
+                    }
+                }
+            }
+        }
+    }
+} as const;
+
+/** Whitespace runs as one space, trimmed. */
+function oneLine(text: string): string {
+    return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Checks a parsed value against the finder's result format. Unknown keys are dropped. */
+export function validateDiscoveryResult(value: unknown): DiscoveryParseResult {
+    if (!isPlainObject(value)) return { ok: false, error: 'the result is not a JSON object' };
+    if (!Array.isArray(value.candidates)) return { ok: false, error: '"candidates" must be an array' };
+    if (value.candidates.length > MAX_CANDIDATES) {
+        return { ok: false, error: `more than ${MAX_CANDIDATES} candidates` };
+    }
+    const candidates: Candidate[] = [];
+    for (const [i, candidate] of value.candidates.entries()) {
+        const at = `candidates[${i}]`;
+        if (!isPlainObject(candidate)) return { ok: false, error: `${at} must be an object` };
+        for (const field of ['name', 'reason', 'source_url'] as const) {
+            if (typeof candidate[field] !== 'string') {
+                return { ok: false, error: `${at}.${field} must be a string` };
+            }
+        }
+        const name = oneLine(candidate.name as string);
+        const reason = oneLine(candidate.reason as string);
+        const source_url = (candidate.source_url as string).trim();
+        if (name === '') return { ok: false, error: `${at}.name is empty` };
+        if (name.length > MAX_CANDIDATE_NAME) {
+            return { ok: false, error: `${at}.name is longer than ${MAX_CANDIDATE_NAME} characters` };
+        }
+        if (!isHttpUrl(source_url)) return { ok: false, error: `${at}.source_url is not an http(s) URL` };
+        const cut = reason.length > MAX_CANDIDATE_REASON;
+        candidates.push({
+            name,
+            reason: cut ? reason.slice(0, MAX_CANDIDATE_REASON - 1) + '…' : reason,
+            source_url
+        });
+    }
+    return { ok: true, value: { candidates } };
+}
+
+/** Pulls the last JSON object out of the finder's final message and validates it. */
+export function parseDiscoveryResult(text: string): DiscoveryParseResult {
+    return parseLast(text, validateDiscoveryResult);
 }

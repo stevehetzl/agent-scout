@@ -1,25 +1,32 @@
 #!/usr/bin/env node
-// Creates the research agent and its cloud environment on Claude Managed Agents, or updates them
-// to the current definition in lib/research-agent.ts. Run by hand, never by CI:
+// Creates the research agent, the finder agent (which suggests items for a list) and their cloud
+// environment on Claude Managed Agents, or updates them to the current definitions in
+// lib/research-agent.ts. Run by hand, never by CI:
 //
 //   node scripts/setup-agent.mjs --dry-run   # print what it would send, call nothing
 //   node scripts/setup-agent.mjs             # create or update
 //
-// Reads ANTHROPIC_API_KEY, DOCKET_AGENT_ID and DOCKET_ENVIRONMENT_ID from .env.local (or the
-// environment). With no ids it creates the agent and the environment and prints their ids; with
-// ids it updates them (the agent gets a new version).
+// Reads ANTHROPIC_API_KEY, DOCKET_AGENT_ID, DOCKET_FINDER_AGENT_ID and DOCKET_ENVIRONMENT_ID from
+// .env.local (or the environment). What has no id is created and its id printed; what has one is
+// updated (an agent gets a new version).
 
 import { existsSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
-import { researchAgentDefinition, researchEnvironmentDefinition } from '../lib/research-agent.ts';
+import {
+    finderAgentDefinition,
+    researchAgentDefinition,
+    researchEnvironmentDefinition
+} from '../lib/research-agent.ts';
 
 const dryRun = process.argv.includes('--dry-run');
 
 if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
 const agentId = process.env.DOCKET_AGENT_ID?.trim() || undefined;
+const finderId = process.env.DOCKET_FINDER_AGENT_ID?.trim() || undefined;
 const environmentId = process.env.DOCKET_ENVIRONMENT_ID?.trim() || undefined;
 const agent = researchAgentDefinition();
+const finder = finderAgentDefinition();
 const environment = researchEnvironmentDefinition();
 
 if (dryRun) {
@@ -31,6 +38,10 @@ if (dryRun) {
     console.log(JSON.stringify(environment, null, 2));
     console.log(agentId ? `\nWould update agent ${agentId} with:` : '\nWould create an agent with:');
     console.log(JSON.stringify(agent, null, 2));
+    console.log(
+        finderId ? `\nWould update finder agent ${finderId} with:` : '\nWould create a finder agent with:'
+    );
+    console.log(JSON.stringify(finder, null, 2));
     process.exit(0);
 }
 
@@ -40,6 +51,21 @@ if (!process.env.ANTHROPIC_API_KEY) {
 }
 
 const client = new Anthropic();
+
+/** Updates the agent with this id to `definition` (a new version), or creates it with no id. */
+async function upsertAgent(id, definition) {
+    if (id) {
+        const current = await client.beta.agents.retrieve(id);
+        const result = await client.beta.agents.update(id, { ...definition, version: current.version });
+        console.log(
+            `Updated ${definition.name} ${result.id}: version ${current.version} -> ${result.version}.`
+        );
+        return result;
+    }
+    const result = await client.beta.agents.create(definition);
+    console.log(`Created ${definition.name} ${result.id} (version ${result.version}).`);
+    return result;
+}
 
 try {
     let envResult;
@@ -75,19 +101,13 @@ try {
         console.log(`Created environment ${envResult.id}.`);
     }
 
-    let agentResult;
-    if (agentId) {
-        const current = await client.beta.agents.retrieve(agentId);
-        agentResult = await client.beta.agents.update(agentId, { ...agent, version: current.version });
-        console.log(`Updated agent ${agentResult.id}: version ${current.version} -> ${agentResult.version}.`);
-    } else {
-        agentResult = await client.beta.agents.create(agent);
-        console.log(`Created agent ${agentResult.id} (version ${agentResult.version}).`);
-    }
+    const agentResult = await upsertAgent(agentId, agent);
+    const finderResult = await upsertAgent(finderId, finder);
 
-    if (!agentId || !environmentId) {
+    if (!agentId || !finderId || !environmentId) {
         console.log('\nPut these in .env.local and in the Vercel project settings:\n');
         console.log(`DOCKET_AGENT_ID=${agentResult.id}`);
+        console.log(`DOCKET_FINDER_AGENT_ID=${finderResult.id}`);
         console.log(`DOCKET_ENVIRONMENT_ID=${envResult.id}`);
     }
 } catch (error) {

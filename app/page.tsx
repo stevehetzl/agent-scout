@@ -40,7 +40,10 @@ async function YourLists() {
             </section>
             <section className="section card" aria-labelledby="new-list-heading">
                 <h2 id="new-list-heading">New list</h2>
-                <p className="card-sub">Name it, then say what to find out about each item.</p>
+                <p className="card-sub">
+                    Name it and say what to find out about each item. Optionally, describe what to
+                    look for and an agent suggests the items.
+                </p>
                 <NewListForm can_manage={can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS)} />
             </section>
         </>
