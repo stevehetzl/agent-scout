@@ -1,5 +1,5 @@
 {
-    "name": "agent-scout",
+    "name": "docket",
     "version": "0.1.0",
     "private": true,
     "description": "AI research on autopilot: give it a list of things to research, and it brings back the findings.",

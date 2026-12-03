@@ -5,7 +5,7 @@ import { github_user } from '@/lib/github';
 import { start_session, take_state } from '@/lib/session';
 
 // Where GitHub sends the browser back: checks the `state`, asks GitHub who signed in, and starts
-// a session only for a login on SCOUT_ALLOWED_LOGINS. Anyone else sees "not invited yet" and
+// a session only for a login on DOCKET_ALLOWED_LOGINS. Anyone else sees "not invited yet" and
 // isn't saved.
 
 export async function GET(request: NextRequest) {
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     try {
         const callback = new URL('/auth/callback', request.url).href;
         const gh = await github_user(code, callback, { client_id, client_secret });
-        if (!is_allowed(gh.login, allowed_logins(process.env.SCOUT_ALLOWED_LOGINS))) {
+        if (!is_allowed(gh.login, allowed_logins(process.env.DOCKET_ALLOWED_LOGINS))) {
             return to('/not-invited');
         }
         const id = await upsert_user(gh);

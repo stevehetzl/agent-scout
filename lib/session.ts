@@ -12,11 +12,11 @@ import {
 } from './auth.ts';
 
 // The signed-in user, from a signed, http-only, SameSite=Lax cookie (lib/auth.ts signs it with
-// SCOUT_SESSION_SECRET). The allow-list is checked on every request, so taking a login off
-// SCOUT_ALLOWED_LOGINS shuts them out at once.
+// DOCKET_SESSION_SECRET). The allow-list is checked on every request, so taking a login off
+// DOCKET_ALLOWED_LOGINS shuts them out at once.
 
-export const SESSION_COOKIE = 'scout_session';
-export const STATE_COOKIE = 'scout_oauth_state';
+export const SESSION_COOKIE = 'docket_session';
+export const STATE_COOKIE = 'docket_oauth_state';
 
 const secure = process.env.NODE_ENV === 'production';
 
@@ -29,9 +29,9 @@ export type Viewer =
 export async function viewer(): Promise<Viewer> {
     const token = (await cookies()).get(SESSION_COOKIE)?.value;
     if (!token) return { status: 'signed-out' };
-    const user = verify_session(token, session_secret(process.env.SCOUT_SESSION_SECRET));
+    const user = verify_session(token, session_secret(process.env.DOCKET_SESSION_SECRET));
     if (!user) return { status: 'signed-out' };
-    if (!is_allowed(user.login, allowed_logins(process.env.SCOUT_ALLOWED_LOGINS))) {
+    if (!is_allowed(user.login, allowed_logins(process.env.DOCKET_ALLOWED_LOGINS))) {
         return { status: 'not-invited', login: user.login };
     }
     return { status: 'ok', user };
@@ -49,7 +49,7 @@ export async function require_user(): Promise<SessionUser> {
 }
 
 export async function start_session(user: SessionUser): Promise<void> {
-    const token = sign_session(user, session_secret(process.env.SCOUT_SESSION_SECRET));
+    const token = sign_session(user, session_secret(process.env.DOCKET_SESSION_SECRET));
     (await cookies()).set(SESSION_COOKIE, token, {
         httpOnly: true,
         secure,

@@ -56,7 +56,7 @@ export function build_research_message(
 
 /**
  * The session budget in the API's form (US cents as an integer string), from
- * SCOUT_ITEM_BUDGET_USD in dollars. Empty means the default; anything else that isn't a positive
+ * DOCKET_ITEM_BUDGET_USD in dollars. Empty means the default; anything else that isn't a positive
  * amount of at least a cent throws, so no session starts with a budget nobody meant.
  */
 export function session_budget(value: string | undefined) {
@@ -64,7 +64,7 @@ export function session_budget(value: string | undefined) {
     const dollars = text === '' ? DEFAULT_ITEM_BUDGET_USD : Number(text);
     const cents = Math.round(dollars * 100);
     if (!Number.isFinite(dollars) || cents < 1) {
-        throw new Error('SCOUT_ITEM_BUDGET_USD must be an amount in dollars of at least 0.01');
+        throw new Error('DOCKET_ITEM_BUDGET_USD must be an amount in dollars of at least 0.01');
     }
     return { type: 'limit' as const, max_list_cost: { amount: String(cents), currency: 'USD' as const } };
 }
@@ -78,14 +78,14 @@ export const DEFAULT_MONTHLY_CAP_USD = 50;
 
 /**
  * The most the app's research may spend in a calendar month (UTC), in dollars, from
- * SCOUT_MONTHLY_CAP_USD. Empty means the default; anything that isn't a positive amount throws, so
+ * DOCKET_MONTHLY_CAP_USD. Empty means the default; anything that isn't a positive amount throws, so
  * no session starts under a cap nobody meant.
  */
 export function monthly_cap_usd(value: string | undefined): number {
     const text = value?.trim() ?? '';
     const dollars = text === '' ? DEFAULT_MONTHLY_CAP_USD : Number(text);
     if (!Number.isFinite(dollars) || dollars <= 0) {
-        throw new Error('SCOUT_MONTHLY_CAP_USD must be an amount in dollars above 0');
+        throw new Error('DOCKET_MONTHLY_CAP_USD must be an amount in dollars above 0');
     }
     return dollars;
 }

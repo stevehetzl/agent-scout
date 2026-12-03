@@ -50,7 +50,7 @@ export async function github_user(
         headers: {
             accept: 'application/vnd.github+json',
             authorization: `Bearer ${token}`,
-            'user-agent': 'agent-scout',
+            'user-agent': 'docket',
             'x-github-api-version': '2022-11-28'
         }
     });

@@ -5,8 +5,8 @@ import type { AgentCreateParams, EnvironmentCreateParams } from '@anthropic-ai/s
 import { RESEARCH_RESULT_SCHEMA } from './findings.ts';
 
 export const RESEARCH_AGENT_MODEL = 'claude-opus-5-5';
-export const RESEARCH_AGENT_NAME = 'agent-scout researcher';
-export const RESEARCH_ENVIRONMENT_NAME = 'agent-scout research';
+export const RESEARCH_AGENT_NAME = 'Docket researcher';
+export const RESEARCH_ENVIRONMENT_NAME = 'Docket research';
 
 /** The only tools the agent may use. Everything else in the toolset is turned off. */
 export const ENABLED_TOOLS = ['web_search', 'web_fetch'] as const;
@@ -42,7 +42,7 @@ export const RESEARCH_AGENT_TOOLS = [
 export function researchAgentDefinition() {
     return {
         name: RESEARCH_AGENT_NAME,
-        description: 'Researches one item on the web and reports findings with sources (agent-scout).',
+        description: 'Researches one item on the web and reports findings with sources (Docket).',
         model: RESEARCH_AGENT_MODEL,
         system: RESEARCH_SYSTEM_PROMPT,
         tools: RESEARCH_AGENT_TOOLS
@@ -66,7 +66,7 @@ export function researchAgentDefinition() {
 export function researchEnvironmentDefinition() {
     return {
         name: RESEARCH_ENVIRONMENT_NAME,
-        description: 'Sandbox for the agent-scout research agent (web search and web fetch only).',
+        description: 'Sandbox for the Docket research agent (web search and web fetch only).',
         config: {
             type: 'cloud',
             networking: { type: 'unrestricted' }

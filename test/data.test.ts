@@ -58,17 +58,17 @@ const MISSING = '64d000000000000000000000';
 
 function two_users() {
     return fake_db({
-        scout_lists: [
+        docket_lists: [
             { _id: L1, user_id: 'alice', name: 'Alice list', brief: 'b', created_at: '2026-01-02' },
             { _id: L2, user_id: 'bob', name: 'Bob list', brief: 'b', created_at: '2026-01-03' },
             { _id: L3, name: 'Old list without an owner', brief: 'b', created_at: '2026-01-01' }
         ],
-        scout_items: [
+        docket_items: [
             { _id: I1, list_id: L1, input: 'Acme', status: 'done', created_at: '2026-01-02' },
             { _id: I2, list_id: L2, input: 'Globex', status: 'new', created_at: '2026-01-03' },
             { _id: I3, list_id: L3, input: 'Initech', status: 'new', created_at: '2026-01-01' }
         ],
-        scout_findings: [{ _id: 'F1', item_id: I1, claim: 'c', created_at: '2026-01-02' }]
+        docket_findings: [{ _id: 'F1', item_id: I1, claim: 'c', created_at: '2026-01-02' }]
     });
 }
 
@@ -96,7 +96,7 @@ test("get_lists returns only the user's own lists", async () => {
 
 test("get_lists drops a row the database returned for another user", async () => {
     const db = two_users();
-    db.query_all = (async () => db.tables.scout_lists) as typeof db.query_all; // ignores filters
+    db.query_all = (async () => db.tables.docket_lists) as typeof db.query_all; // ignores filters
     const lists = await get_lists('alice', db);
     assert.deepEqual(
         lists.map(l => l.id),
@@ -104,12 +104,12 @@ test("get_lists drops a row the database returned for another user", async () =>
     );
 });
 
-/** Records every scout_items query get_lists makes, on top of a fake_db. */
+/** Records every docket_items query get_lists makes, on top of a fake_db. */
 function spy_items_queries(db: ReturnType<typeof fake_db>) {
     const queries: QueryOptions[] = [];
     const query_all = db.query_all;
     db.query_all = (async (table: string, options: QueryOptions = {}) => {
-        if (table === 'scout_items') queries.push(options);
+        if (table === 'docket_items') queries.push(options);
         return query_all(table, options);
     }) as typeof db.query_all;
     return queries;
@@ -120,7 +120,7 @@ const COUNTS = (n: number, r: number, d: number, f: number) =>
 
 test('get_lists counts a list without stored counts from its own items only, and saves them', async () => {
     const db = two_users();
-    db.tables.scout_items.push(
+    db.tables.docket_items.push(
         { _id: 'I4', list_id: L1, input: 'Hooli', status: 'odd' },
         { _id: 'I5', list_id: L1, input: 'Pied Piper', status: 'failed' }
     );
@@ -134,7 +134,7 @@ test('get_lists counts a list without stored counts from its own items only, and
         queries.map(q => q.filters),
         [[{ column: 'list_id', op: 'eq', value: L1 }]]
     );
-    const saved = db.tables.scout_lists.find(l => l._id === L1);
+    const saved = db.tables.docket_lists.find(l => l._id === L1);
     assert.equal(saved?.item_counts, COUNTS(1, 0, 1, 1));
     assert.ok(Date.now() - Date.parse(String(saved?.counted_at)) < 5_000);
 
@@ -148,7 +148,7 @@ test('get_lists counts a list without stored counts from its own items only, and
 test('get_lists uses current stored counts and recounts only the lists whose items changed', async () => {
     const db = two_users();
     const counted_at = new Date(Date.now() - 60_000).toISOString();
-    db.tables.scout_lists.push({
+    db.tables.docket_lists.push({
         _id: '64b000000000000000000004',
         user_id: 'alice',
         name: 'Alice second list',
@@ -157,7 +157,7 @@ test('get_lists uses current stored counts and recounts only the lists whose ite
         item_counts: COUNTS(0, 0, 7, 0),
         counted_at
     });
-    Object.assign(db.tables.scout_lists[0], {
+    Object.assign(db.tables.docket_lists[0], {
         item_counts: COUNTS(5, 0, 0, 0), // out of date: the items changed after it was counted
         counted_at,
         items_changed_at: new Date().toISOString()
@@ -196,7 +196,7 @@ test('get_lists shows the counts even when saving them fails', async () => {
 
 test('adding items or changing a status marks the list changed; other changes do not', async () => {
     const db = two_users();
-    const list = db.tables.scout_lists[0];
+    const list = db.tables.docket_lists[0];
     const marked = () => list.items_changed_at;
     await get_lists('alice', db); // store counts
     assert.equal(marked(), undefined);
@@ -223,14 +223,14 @@ test('items saved by an insert that failed part-way still mark the list changed'
         throw new Error('HTTP 502');
     };
     await assert.rejects(add_items({ id: L1 }, ['Hooli'], db));
-    assert.ok(db.tables.scout_lists[0].items_changed_at);
+    assert.ok(db.tables.docket_lists[0].items_changed_at);
 });
 
 test('a failed mark is logged and does not fail the saved change', async () => {
     const db = two_users();
     const update = db.update;
     db.update = (async (table: string, rows: Row[]) => {
-        if (table === 'scout_lists') throw new Error('HTTP 503');
+        if (table === 'docket_lists') throw new Error('HTTP 503');
         return update(table, rows);
     }) as typeof db.update;
     const errors: unknown[][] = [];
@@ -242,7 +242,7 @@ test('a failed mark is logged and does not fail the saved change', async () => {
     } finally {
         console.error = error;
     }
-    assert.equal(db.tables.scout_items[0].status, 'failed');
+    assert.equal(db.tables.docket_items[0].status, 'failed');
     assert.equal(errors.length, 2);
 });
 
@@ -266,14 +266,14 @@ test('through the real client, the home page reads only the counts it needs', as
         requests.push({ url: String(url), body });
         const u = String(url);
         const page = (data: unknown[]) => new Response(JSON.stringify({ data, next_cursor: null }));
-        if (u.endsWith('/query?table=scout_lists')) return page(lists);
-        if (u.endsWith('/query?table=scout_items')) {
+        if (u.endsWith('/query?table=docket_lists')) return page(lists);
+        if (u.endsWith('/query?table=docket_items')) {
             return page([
                 { _id: 'a', list_id: L2, status: 'done' },
                 { _id: 'b', list_id: L2, status: 'new' }
             ]);
         }
-        if (u.endsWith('/update?table=scout_lists')) return new Response('{}');
+        if (u.endsWith('/update?table=docket_lists')) return new Response('{}');
         throw new Error(`unexpected ${u}`);
     }) as typeof globalThis.fetch;
     const client = new InvokeDBClient({ base: 'https://db.example', key: 'k', fetch });
@@ -286,7 +286,7 @@ test('through the real client, the home page reads only the counts it needs', as
             ['Never counted', { new: 1, researching: 0, done: 1, failed: 0 }, 2]
         ]
     );
-    const items = requests.filter(r => r.url.endsWith('table=scout_items'));
+    const items = requests.filter(r => r.url.endsWith('table=docket_items'));
     assert.equal(items.length, 1);
     assert.deepEqual((items[0].body as QueryOptions).filters, [
         { column: 'list_id', op: 'eq', value: L2 }
@@ -327,11 +327,11 @@ test('get_list and get_item read a malformed id as missing without calling Invok
 
 test("get_item doesn't look up a malformed list id stored on the item", async () => {
     const db = two_users();
-    db.tables.scout_items.push({ _id: MISSING, list_id: 'L1', input: 'Bad', status: 'new' });
+    db.tables.docket_items.push({ _id: MISSING, list_id: 'L1', input: 'Bad', status: 'new' });
     const lists_queried: unknown[] = [];
     const query_all = db.query_all;
     db.query_all = (async (table: string, options?: QueryOptions) => {
-        if (table === 'scout_lists') lists_queried.push(options);
+        if (table === 'docket_lists') lists_queried.push(options);
         return query_all(table, options);
     }) as typeof db.query_all;
     assert.equal(await get_item(MISSING, 'alice', db), null);
@@ -358,7 +358,7 @@ test('items, new items and findings follow the checked list or item', async () =
 test('create_list saves the owner', async () => {
     const db = two_users();
     await create_list({ name: 'New', brief: 'b', fields: [] }, 'alice', db);
-    const saved = db.tables.scout_lists.find(l => l.name === 'New');
+    const saved = db.tables.docket_lists.find(l => l.name === 'New');
     assert.equal(saved?.user_id, 'alice');
     // Every new list gets its own webhook token
     assert.match(String(saved?.webhook_token), /^[A-Za-z0-9_-]{43}$/);
@@ -376,11 +376,11 @@ test('create_list saves the owner', async () => {
 test('upsert_user makes the user once and keeps the login current', async () => {
     const db = fake_db();
     const id = await upsert_user({ github_id: 42, login: 'octocat' }, db);
-    assert.equal(db.tables.scout_users.length, 1);
+    assert.equal(db.tables.docket_users.length, 1);
     assert.equal(await upsert_user({ github_id: 42, login: 'octocat' }, db), id);
-    assert.equal(db.tables.scout_users.length, 1);
+    assert.equal(db.tables.docket_users.length, 1);
     assert.equal(await upsert_user({ github_id: 42, login: 'octo-renamed' }, db), id);
-    assert.equal(db.tables.scout_users[0].login, 'octo-renamed');
+    assert.equal(db.tables.docket_users[0].login, 'octo-renamed');
     const other = await upsert_user({ github_id: 7, login: 'hubot' }, db);
     assert.notEqual(other, id);
 });
