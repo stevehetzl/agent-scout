@@ -15,7 +15,7 @@ import {
     type List,
     type SourceSettings
 } from '@/lib/data';
-import { add_suggestions, dismiss_suggestions, start_discovery } from '@/lib/discovery';
+import { add_suggestions, dismiss_suggestions, NOT_MANAGED, start_discovery } from '@/lib/discovery';
 import { validate_discovery_form, type DiscoveryRequest } from '@/lib/discovery-session';
 import { field_lines } from '@/lib/fields';
 import { db, InvokeDB, InvokeDBError } from '@/lib/invokedb';
@@ -25,6 +25,7 @@ import { parse_item_lines, validate_list_form } from '@/lib/lists';
 import { start_next_batch } from '@/lib/research';
 import { retry_failed_items, retry_item, type RetryResult } from '@/lib/retry';
 import {
+    can_use_managed,
     chosen_runner,
     hash_runner_token,
     MAX_TOKENS_PER_USER,
@@ -73,12 +74,15 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
     const runner = chosen_runner(values.runner, user.login, process.env.DOCKET_MANAGED_LOGINS);
     // What to look for is optional: when given, the list starts with a search for its items
     const find = values.request.trim() ? validate_discovery_form(values) : null;
+    // The search runs on the app's key too: refused before the list is made, not after
+    const may_find = !find || can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS);
     const errors = [
         ...(checked.ok ? [] : checked.errors),
         ...(runner.ok ? [] : runner.errors),
-        ...(find && !find.ok ? find.errors : [])
+        ...(find && !find.ok ? find.errors : []),
+        ...(may_find ? [] : [NOT_MANAGED])
     ];
-    if (!checked.ok || !runner.ok || (find && !find.ok)) return { errors, values };
+    if (!checked.ok || !runner.ok || (find && !find.ok) || !may_find) return { errors, values };
     let list_id: string | null;
     try {
         list_id = await create_list({ ...checked.value, runner: runner.value }, user.id);
@@ -109,7 +113,7 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
         };
     }
     const started = list_id
-        ? await find_items({ id: list_id }, find.value)
+        ? await find_items({ id: list_id, user_id: user.id }, find.value)
         : { ok: false as const, error: COULD_NOT_FIND };
     if (!list_id || !started.ok) {
         refresh();
@@ -127,7 +131,7 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
 const COULD_NOT_FIND = 'The search could not be started. Try again in a moment.';
 
 /** Starts a discovery for the list; never throws. */
-async function find_items(list: Pick<List, 'id'>, input: DiscoveryRequest) {
+async function find_items(list: Pick<List, 'id' | 'user_id'>, input: DiscoveryRequest) {
     try {
         return await start_discovery(list, input);
     } catch (e) {

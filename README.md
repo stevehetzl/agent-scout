@@ -201,9 +201,10 @@ findings twice. Local development can't receive the webhook unless the dev serve
 from the internet (a tunnel); without it, items stay `researching`.
 
 Only the lists of the GitHub logins in `DOCKET_MANAGED_LOGINS` (comma-separated; empty means
-nobody) are researched this way, with the app's API key. Everyone else's lists are researched by
-their own runner (below): one person's key or subscription never researches another person's
-items.
+nobody) are researched this way, with the app's API key, and only they can use Find items (its
+search runs on the same key). Everyone else's lists are researched by their own runner (below),
+and they add items themselves: one person's key or subscription never researches another
+person's items.
 
 ## Run research on your own machine
 

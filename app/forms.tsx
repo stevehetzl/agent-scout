@@ -152,7 +152,8 @@ export function NewListForm({ can_manage }: { can_manage: boolean }) {
                     a runner token in <Link href="/settings">Settings</Link> to set it up.
                 </p>
             )}
-            <FindInputs values={state.values} optional />
+            {/* Finding items runs on the app's key too, so only for the same logins */}
+            {can_manage && <FindInputs values={state.values} optional />}
             <Feedback state={state} />
             <button className="btn-primary" disabled={pending}>
                 {pending ? 'Making…' : 'Make the list'}

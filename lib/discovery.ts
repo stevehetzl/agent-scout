@@ -11,6 +11,7 @@ import {
     get_discovery_by_session,
     get_item_names,
     get_latest_discovery,
+    get_user_login,
     update_discovery,
     type Discovery,
     type List
@@ -24,7 +25,7 @@ import {
     new_candidates,
     type DiscoveryRequest
 } from './discovery-session.ts';
-import type { InvokeDB } from './invokedb.ts';
+import { db as default_db, type InvokeDB } from './invokedb.ts';
 import {
     discovery_budget,
     OUTCOME_EVENT_TYPES,
@@ -33,6 +34,7 @@ import {
     type SessionEvent,
     type SessionInfo
 } from './research-session.ts';
+import { can_use_managed } from './runner.ts';
 
 // Finding items for a list on Claude Managed Agents. start_discovery starts one session of the
 // finder agent (DOCKET_FINDER_AGENT_ID) for a request and returns at once; Anthropic's webhook
@@ -45,19 +47,31 @@ export type Started = { ok: true; discovery: Discovery } | { ok: false; error: s
 
 const COULD_NOT_START = 'The search could not be started. Try again in a moment.';
 
+/** Why a list whose owner isn't in DOCKET_MANAGED_LOGINS can't search (the finder uses the app's key). */
+export const NOT_MANAGED =
+    "Finding items runs on the app's own API key, which isn't available to your account. Add the items yourself instead.";
+
 /**
  * Starts a discovery for `list`: one finder session with a budget (DOCKET_DISCOVERY_BUDGET_USD),
  * a random key in its metadata, and one user message (the request and the list's items, delimited
  * as data). Refused while another search of the list is running, and when it wouldn't fit under
  * the monthly cap. The discovery row is saved before the session is made, and marked `failed` if
- * the session can't be made.
+ * the session can't be made. The finder runs on the app's key, so only a list whose owner's login
+ * is in DOCKET_MANAGED_LOGINS can search: one person's key never works for another person's list.
  */
 export async function start_discovery(
-    list: Pick<List, 'id'>,
+    list: Pick<List, 'id' | 'user_id'>,
     input: DiscoveryRequest,
     given: ResearchDeps = {}
 ): Promise<Started> {
-    const { client, db, env } = resolve_deps(given);
+    // Checked before any Anthropic client is made or anything is written
+    const store = given.db ?? default_db();
+    const login = await get_user_login(list.user_id, store);
+    if (!can_use_managed(login, (given.env ?? process.env).DOCKET_MANAGED_LOGINS)) {
+        console.error(`discovery: list ${list.id}'s owner is not in DOCKET_MANAGED_LOGINS; starting nothing`);
+        return { ok: false, error: NOT_MANAGED };
+    }
+    const { client, db, env } = resolve_deps({ ...given, db: store });
     const agent = env.DOCKET_FINDER_AGENT_ID?.trim();
     const environment_id = env.DOCKET_ENVIRONMENT_ID?.trim();
     if (!agent || !environment_id) {

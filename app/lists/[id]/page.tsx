@@ -21,6 +21,7 @@ import { field_lines } from '@/lib/fields';
 import { invokedb_webhook_url, mapping_lines } from '@/lib/invokedb-source';
 import { count_by_status } from '@/lib/lists';
 import { budget_usd, console_session_url, session_budget } from '@/lib/research-session';
+import { can_use_managed } from '@/lib/runner';
 import { require_user } from '@/lib/session';
 import { curl_example, request_origin, webhook_url } from '@/lib/webhook';
 
@@ -84,14 +85,17 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                 </EditList>
             </section>
 
-            <section className="section card" aria-labelledby="find-heading">
-                <h2 id="find-heading">Find items</h2>
-                <p className="card-sub">
-                    Describe what to look for: an agent searches the web and suggests items, each with
-                    a reason and a source.
-                </p>
-                <FindItems list_id={list.id} discovery={discovery} />
-            </section>
+            {/* Finding items runs on the app's key, so only for the logins in DOCKET_MANAGED_LOGINS */}
+            {can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS) && (
+                <section className="section card" aria-labelledby="find-heading">
+                    <h2 id="find-heading">Find items</h2>
+                    <p className="card-sub">
+                        Describe what to look for: an agent searches the web and suggests items, each
+                        with a reason and a source.
+                    </p>
+                    <FindItems list_id={list.id} discovery={discovery} />
+                </section>
+            )}
 
             <section className="section" aria-labelledby="items-heading">
                 <div className="section-head">
