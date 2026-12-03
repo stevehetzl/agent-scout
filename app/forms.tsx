@@ -4,11 +4,13 @@ import { useActionState, useState } from 'react';
 import {
     add_items_action,
     create_list_action,
+    research_action,
     rotate_webhook_token_action,
     type FormState
 } from './actions';
 import { FIELD_TYPES } from '@/lib/fields';
 import { MAX_BRIEF, MAX_ITEMS_AT_ONCE, MAX_NAME } from '@/lib/lists';
+import { MAX_STARTS_PER_REQUEST } from '@/lib/research-session';
 import { MAX_INPUT, MAX_ITEMS_PER_HOUR, MAX_ITEMS_PER_REQUEST } from '@/lib/webhook-limits';
 
 const initial: FormState = { errors: [] };
@@ -158,6 +160,20 @@ export function AddItemsForm({ list_id }: { list_id: string }) {
             </label>
             <Feedback state={state} />
             <button disabled={pending}>{pending ? 'Adding…' : 'Add items'}</button>
+        </form>
+    );
+}
+
+export function ResearchButton({ list_id, waiting }: { list_id: string; waiting: number }) {
+    const [state, action, pending] = useActionState(research_action.bind(null, list_id), initial);
+    return (
+        <form action={action} className="form">
+            <p className="muted">
+                {waiting} item{waiting === 1 ? '' : 's'} waiting. Research starts at most{' '}
+                {MAX_STARTS_PER_REQUEST} at a time.
+            </p>
+            <Feedback state={state} />
+            <button disabled={pending}>{pending ? 'Starting…' : 'Research'}</button>
         </form>
     );
 }
