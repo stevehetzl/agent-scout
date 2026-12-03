@@ -3,7 +3,7 @@ name: Agent queue
 
 on:
   issues:
-    types: [labeled]
+    types: [labeled, closed] # closed: an issue another one is blocked by
   pull_request:
     types: [closed, labeled]
   workflow_dispatch:
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   queue:
-    uses: stevehetzl/agent-pipeline/.github/workflows/agent-queue.yml@v1
+    uses: stevehetzl/agent-pipeline/.github/workflows/agent-queue.yml@main # trying agent-pipeline#22 before v1 moves
     with:
       project_number: 6
     secrets:

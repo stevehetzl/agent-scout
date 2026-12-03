@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   implement:
-    uses: stevehetzl/agent-pipeline/.github/workflows/implement.yml@v1
+    uses: stevehetzl/agent-pipeline/.github/workflows/implement.yml@main # trying agent-pipeline#22 before v1 moves
     with:
       issue: ${{ inputs.issue }}
       node_version: '22'
