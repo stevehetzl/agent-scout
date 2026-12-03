@@ -1,9 +1,10 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useState, type ReactNode } from 'react';
 import {
     add_items_action,
     create_list_action,
+    update_list_action,
     disconnect_invokedb_action,
     research_action,
     save_invokedb_source_action,
@@ -34,10 +35,10 @@ function Feedback({ state }: { state: FormState }) {
     ) : null;
 }
 
-export function NewListForm() {
-    const [state, action, pending] = useActionState(create_list_action, initial);
+/** The name, brief and fields boxes, for making a list and for editing one. */
+function ListInputs({ values }: { values?: Record<string, string> }) {
     return (
-        <form action={action} className="form">
+        <>
             <label className="field">
                 Name
                 <input
@@ -45,7 +46,7 @@ export function NewListForm() {
                     required
                     maxLength={MAX_NAME}
                     placeholder="Seed-stage fintechs"
-                    defaultValue={state.values?.name}
+                    defaultValue={values?.name}
                 />
             </label>
             <label className="field">
@@ -56,7 +57,7 @@ export function NewListForm() {
                     rows={4}
                     maxLength={MAX_BRIEF}
                     placeholder="What they do, size, funding, tech stack, recent news"
-                    defaultValue={state.values?.brief}
+                    defaultValue={values?.brief}
                 />
             </label>
             <label className="field">
@@ -68,15 +69,78 @@ export function NewListForm() {
                     name="fields"
                     rows={3}
                     placeholder={'employees | number | Head count\nwebsite | url'}
-                    defaultValue={state.values?.fields}
+                    defaultValue={values?.fields}
                 />
                 <span className="hint">Types: {FIELD_TYPES.join(', ')} (text if left out).</span>
             </label>
+        </>
+    );
+}
+
+export function NewListForm() {
+    const [state, action, pending] = useActionState(create_list_action, initial);
+    return (
+        <form action={action} className="form">
+            <ListInputs values={state.values} />
             <Feedback state={state} />
             <button className="btn-primary" disabled={pending}>
                 {pending ? 'Making…' : 'Make the list'}
             </button>
         </form>
+    );
+}
+
+/**
+ * The list's brief card: `children` (the brief and fields, read-only) with an Edit button that
+ * swaps them for a form like NewListForm, filled in with the list's name, brief and fields.
+ */
+export function EditList({
+    list_id,
+    name,
+    brief,
+    fields,
+    children
+}: {
+    list_id: string;
+    name: string;
+    brief: string;
+    /** The fields as `name | type | description` lines. */
+    fields: string;
+    children: ReactNode;
+}) {
+    const [editing, set_editing] = useState(false);
+    const [state, action, pending] = useActionState(update_list_action.bind(null, list_id), initial);
+    return (
+        <>
+            <div className="section-head">
+                <h2 id="brief-heading">{editing ? 'Edit the list' : 'What to find out'}</h2>
+                {!editing && (
+                    <button type="button" className="btn-small" onClick={() => set_editing(true)}>
+                        Edit
+                    </button>
+                )}
+            </div>
+            {editing ? (
+                <form action={action} className="form">
+                    <p className="muted small">
+                        Changes apply to items researched from now on. Items already done keep their
+                        findings, and answers to a field you take away stay saved.
+                    </p>
+                    <ListInputs values={state.values ?? { name, brief, fields }} />
+                    <Feedback state={state} />
+                    <div className="form-buttons">
+                        <button className="btn-primary" disabled={pending}>
+                            {pending ? 'Saving…' : 'Save'}
+                        </button>
+                        <button type="button" disabled={pending} onClick={() => set_editing(false)}>
+                            {state.message ? 'Close' : 'Cancel'}
+                        </button>
+                    </div>
+                </form>
+            ) : (
+                children
+            )}
+        </>
     );
 }
 

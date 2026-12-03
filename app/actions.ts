@@ -12,7 +12,9 @@ import {
     type List,
     type SourceSettings
 } from '@/lib/data';
+import { field_lines } from '@/lib/fields';
 import { InvokeDB, InvokeDBError } from '@/lib/invokedb';
+import { edit_list, type EditListResult } from '@/lib/list-edit';
 import { validate_source_form } from '@/lib/invokedb-source';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
 import { start_next_batch } from '@/lib/research';
@@ -66,6 +68,35 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
     }
     refresh();
     return { errors: [], message: `Made the list "${checked.value.name}".` };
+}
+
+/**
+ * Changes a list's name, brief and fields, with the same checks as making one. Only its owner can:
+ * another user's list reads as missing. Items researched from now on use the new brief and fields;
+ * those already done keep their findings, and answers to a field taken away stay saved.
+ */
+export async function update_list_action(
+    list_id: string,
+    _prev: FormState,
+    form: FormData
+): Promise<FormState> {
+    const user = await require_user();
+    const values = { name: text(form, 'name'), brief: text(form, 'brief'), fields: text(form, 'fields') };
+    let result: EditListResult;
+    try {
+        result = await edit_list(list_id, user.id, values);
+    } catch (e) {
+        // An update writes the same values again when tried twice, so trying again is safe
+        log_failure('update list', e);
+        return { errors: [SAVE_FAILED], values };
+    }
+    if (!result.ok) return { errors: result.errors, values };
+    refresh();
+    return {
+        errors: [],
+        message: 'Saved. Items researched from now on use these.',
+        values: { ...result.value, fields: field_lines(result.value.fields) }
+    };
 }
 
 export async function add_items_action(

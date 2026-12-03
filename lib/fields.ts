@@ -61,6 +61,13 @@ export function parse_fields(json: unknown): Field[] {
     return fields;
 }
 
+/** Fields as the list form shows them: one `name | type | description` line each. */
+export function field_lines(fields: Field[]): string {
+    return fields
+        .map(f => (f.description ? `${f.name} | ${f.type} | ${f.description}` : `${f.name} | ${f.type}`))
+        .join('\n');
+}
+
 /**
  * Fields typed in the list form, one per line: `name | type | description`. The type defaults to
  * text and the description to empty; blank lines are ignored. Doesn't validate (field_errors
