@@ -14,9 +14,10 @@ import {
     Suggestions,
     WebhookPanel
 } from '../../forms';
+import { AutoRefresh } from '../../auto-refresh';
 import { Empty, Loading, StatusCounts, StatusPill } from '../../ui';
 import { get_items, get_latest_discovery, get_list, type Discovery, type Item } from '@/lib/data';
-import { is_running } from '@/lib/discovery-session';
+import { is_busy, is_running } from '@/lib/discovery-session';
 import { field_lines } from '@/lib/fields';
 import { invokedb_webhook_url, mapping_lines } from '@/lib/invokedb-source';
 import { count_by_status } from '@/lib/lists';
@@ -50,6 +51,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     const origin = request_origin(await headers());
     return (
         <>
+            <AutoRefresh active={is_busy(items, discovery)} />
             <div className="page-head">
                 <div>
                     <h1>{list.name}</h1>
@@ -158,7 +160,7 @@ function FindItems({ list_id, discovery }: { list_id: string; discovery: Discove
             {discovery && running && (
                 <p className="callout callout-info" role="status">
                     Looking for up to {discovery.count}: “{discovery.request}”. The suggestions appear
-                    here when the search ends, usually within a few minutes: reload to see them.
+                    here on their own when the search ends, usually within a few minutes.
                 </p>
             )}
             {discovery?.status === 'failed' && (

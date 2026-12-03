@@ -139,7 +139,7 @@ export async function find_items_action(
         errors: [],
         message:
             `Looking for up to ${checked.value.count}. The suggestions appear on this page when the ` +
-            'search ends, usually within a few minutes: reload to see them.',
+            'search ends, usually within a few minutes.',
         values
     };
 }
