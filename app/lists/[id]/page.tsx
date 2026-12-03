@@ -71,7 +71,14 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                         Items<span className="count">{items.length}</span>
                     </h2>
                 </div>
-                {waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />}
+                {list.runner === 'local' ? (
+                    <p className="muted small">
+                        Researched by your own runner: new items are queued until it claims them.{' '}
+                        <Link href="/settings">Runner tokens</Link>
+                    </p>
+                ) : (
+                    waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />
+                )}
                 {items.length === 0 ? (
                     <Empty title="No items yet">
                         Add some below, one per line, or send them to the list&apos;s webhook URL.
@@ -84,7 +91,11 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
             <div className="section grid-2">
                 <section className="card" aria-labelledby="add-heading">
                     <h2 id="add-heading">Add items</h2>
-                    <p className="card-sub">New items wait until you start the research.</p>
+                    <p className="card-sub">
+                        {list.runner === 'local'
+                            ? 'New items wait for your runner.'
+                            : 'New items wait until you start the research.'}
+                    </p>
                     <AddItemsForm list_id={list.id} />
                 </section>
                 <section className="card" aria-labelledby="webhook-heading">
@@ -152,7 +163,11 @@ function ItemRows({ items }: { items: Item[] }) {
                     ) : (
                         <span className="row-summary">
                             {item.summary ||
-                                (item.status === 'researching' ? 'Being researched…' : 'Not researched yet.')}
+                                (item.status === 'researching'
+                                    ? 'Being researched…'
+                                    : item.status === 'queued'
+                                      ? 'Waiting for your runner.'
+                                      : 'Not researched yet.')}
                         </span>
                     )}
                 </li>

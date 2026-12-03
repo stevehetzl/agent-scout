@@ -501,6 +501,25 @@ button:disabled {
     color: var(--text-2);
 }
 
+/* A set of radio buttons in a form */
+.choice {
+    border: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.choice legend {
+    padding: 0;
+    margin-bottom: 0.4rem;
+}
+
+.choice label {
+    display: flex;
+    gap: 0.4rem;
+    align-items: baseline;
+    font-weight: 400;
+}
+
 .hint {
     font-weight: 400;
     font-size: 0.8125rem;
@@ -600,6 +619,11 @@ textarea:focus-visible {
 .pill-new {
     background: var(--tint-accent);
     color: var(--accent-text);
+}
+
+.pill-queued {
+    background: var(--tint-warning);
+    color: var(--warning);
 }
 
 .pill-researching {
@@ -754,6 +778,10 @@ textarea:focus-visible {
     background: var(--danger);
 }
 
+.progress .bar-queued {
+    background: var(--warning);
+}
+
 .progress .bar-new {
     background: color-mix(in srgb, var(--accent) 55%, var(--surface-3));
 }
@@ -801,6 +829,10 @@ textarea:focus-visible {
 
 .dot-failed {
     background: var(--danger);
+}
+
+.dot-queued {
+    background: var(--warning);
 }
 
 /* ---------- Items (a list's page) ---------- */

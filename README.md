@@ -54,7 +54,8 @@ Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 ## Set up the database tables
 
 The app keeps its lists, items, findings and users in InvokeDB (tables `docket_lists`,
-`docket_items`, `docket_findings`, `docket_users`, `docket_webhook_requests`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
+`docket_items`, `docket_findings`, `docket_users`, `docket_webhook_requests`,
+`docket_runner_tokens`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
 the schema gains a column, with a read-write `INVOKEDB_API_KEY` in `.env.local`:
 
 ```sh
@@ -161,6 +162,62 @@ Every delivery is verified with its signature; one with a bad signature gets a 4
 for an item that is already `done` or `failed` changes nothing, so a repeated event never saves
 findings twice. Local development can't receive the webhook unless the dev server is reachable
 from the internet (a tunnel); without it, items stay `researching`.
+
+Only the lists of the GitHub logins in `DOCKET_MANAGED_LOGINS` (comma-separated; empty means
+nobody) are researched this way, with the app's API key. Everyone else's lists are researched by
+their own runner (below): one person's key or subscription never researches another person's
+items.
+
+## Run research on your own machine
+
+A list can be researched by a **runner** instead: a small program on your own machine
+([runner/docket-runner.mjs](runner/docket-runner.mjs), plain Node 22, no npm packages) that
+researches your items with headless [Claude Code](https://code.claude.com) signed in to **your
+own Claude subscription**. No API key is billed. Each person's runner uses their own subscription
+for their own research only: the server gives a runner only the items of the lists of the user
+its token belongs to.
+
+1. **Make the list a runner list.** Lists of users not in `DOCKET_MANAGED_LOGINS` always are;
+   if you're in it, choose "Your own runner" when you make the list. Its new items are `queued`
+   until your runner claims them.
+2. **Install Claude Code and sign in** on the machine: install it
+   (`curl -fsSL https://claude.ai/install.sh | bash`, or see the docs), then run
+   `claude setup-token`. It signs in with your Claude subscription and prints a long-lived token:
+   set it as `CLAUDE_CODE_OAUTH_TOKEN` for the runner. Don't set `ANTHROPIC_API_KEY` (the runner
+   drops it anyway, so a run never bills an API key).
+3. **Make a runner token** in the app: **Settings → Make a runner token**. It's shown once; copy
+   it. Revoke it there when the machine no longer runs a runner.
+4. **Run the runner:**
+
+   ```sh
+   DOCKET_URL=https://docket.stevehetzel.com \
+   DOCKET_RUNNER_TOKEN=dkr_... \
+   CLAUDE_CODE_OAUTH_TOKEN=... \
+   node runner/docket-runner.mjs
+   ```
+
+   It's a single file: copy it anywhere. It asks for one item at a time (every 30 seconds,
+   waiting up to 5 minutes between asks while there's nothing to do), researches it and sends
+   back the result, at most `DOCKET_RUNNER_MAX_PER_DAY` items a day (default 50, counted in
+   `~/.docket-runner.json`). An item it claims and doesn't answer within 30 minutes goes back to
+   `queued`.
+
+   To keep it running (and start it on boot) with [pm2](https://pm2.keymetrics.io):
+
+   ```sh
+   DOCKET_URL=https://docket.stevehetzel.com DOCKET_RUNNER_TOKEN=dkr_... \
+   CLAUDE_CODE_OAUTH_TOKEN=... pm2 start runner/docket-runner.mjs --name docket-runner
+   pm2 save && pm2 startup
+   ```
+
+**Item text and web pages can contain prompt injection, and this runs on a real machine.** So
+every run of Claude Code has only the WebSearch and WebFetch tools (no shell, no file reads or
+writes, no MCP servers), loads no settings, hooks, plugins, skills or `CLAUDE.md` from the
+machine, runs in a new empty temporary directory that is removed afterwards, and has a turn limit
+and a 20-minute time limit; the runner token and any API key are kept out of its environment.
+The flags are listed in `claude_args` in the runner. Even so, **run the runner as a separate
+macOS or Linux user with no access to your files** (e.g. `sudo useradd -m docket-runner` on
+Linux, or a new standard user in macOS System Settings), and sign in to Claude Code as that user.
 
 ## Built by agents
 

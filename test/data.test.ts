@@ -116,7 +116,7 @@ function spy_items_queries(db: ReturnType<typeof fake_db>) {
 }
 
 const COUNTS = (n: number, r: number, d: number, f: number) =>
-    JSON.stringify({ new: n, researching: r, done: d, failed: f });
+    JSON.stringify({ new: n, queued: 0, researching: r, done: d, failed: f });
 
 test('get_lists counts a list without stored counts from its own items only, and saves them', async () => {
     const db = two_users();
@@ -127,7 +127,7 @@ test('get_lists counts a list without stored counts from its own items only, and
     const queries = spy_items_queries(db);
     const [list] = await get_lists('alice', db);
     // Same output as before: an unknown status counts as new, and the total is every item
-    assert.deepEqual(list.counts, { new: 1, researching: 0, done: 1, failed: 1 });
+    assert.deepEqual(list.counts, { new: 1, queued: 0, researching: 0, done: 1, failed: 1 });
     assert.equal(list.total, 3);
     // Only the list's items were read, never the whole table
     assert.deepEqual(
@@ -213,7 +213,7 @@ test('adding items or changing a status marks the list changed; other changes do
     await update_item({ id: I1, list_id: L1 }, { status: 'failed', error: 'x' }, db);
     assert.ok(marked());
     const [after] = await get_lists('alice', db);
-    assert.deepEqual(after.counts, { new: 1, researching: 0, done: 0, failed: 1 });
+    assert.deepEqual(after.counts, { new: 1, queued: 0, researching: 0, done: 0, failed: 1 });
     assert.equal(after.total, 2);
 });
 
@@ -282,8 +282,8 @@ test('through the real client, the home page reads only the counts it needs', as
     assert.deepEqual(
         got.map(l => [l.name, l.counts, l.total]),
         [
-            ['Counted', { new: 2, researching: 1, done: 40, failed: 3 }, 46],
-            ['Never counted', { new: 1, researching: 0, done: 1, failed: 0 }, 2]
+            ['Counted', { new: 2, queued: 0, researching: 1, done: 40, failed: 3 }, 46],
+            ['Never counted', { new: 1, queued: 0, researching: 0, done: 1, failed: 0 }, 2]
         ]
     );
     const items = requests.filter(r => r.url.endsWith('table=docket_items'));

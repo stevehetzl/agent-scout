@@ -90,20 +90,25 @@ export function monthly_cap_usd(value: string | undefined): number {
     return dollars;
 }
 
-/** The bits of an item the monthly spend is worked out from. */
-export type SpendRow = { status: string; cost_usd: number | null; updated_at: string };
+/**
+ * The bits of an item the monthly spend is worked out from. `local` is an item a runner is
+ * researching on its owner's own subscription, which spends nothing of the app's.
+ */
+export type SpendRow = { status: string; cost_usd: number | null; updated_at: string; local?: boolean };
 
 /**
  * What research has spent this calendar month (UTC), counting what it may still spend: the cost of
  * every item that finished this month, plus a full session budget for every item still
- * `researching` (its session may spend up to that before the webhook reports its cost).
+ * `researching` on Managed Agents (its session may spend up to that before the webhook reports its
+ * cost). Items a runner researches cost the app nothing.
  */
 export function month_spend_usd(rows: SpendRow[], item_budget_usd: number, now: Date): number {
     const month = now.toISOString().slice(0, 7); // YYYY-MM
     let spent = 0;
     for (const row of rows) {
-        if (row.status === 'researching') spent += item_budget_usd;
-        else if (row.cost_usd !== null && row.updated_at.slice(0, 7) === month) spent += row.cost_usd;
+        if (row.status === 'researching') {
+            if (!row.local) spent += item_budget_usd;
+        } else if (row.cost_usd !== null && row.updated_at.slice(0, 7) === month) spent += row.cost_usd;
     }
     return spent;
 }

@@ -15,6 +15,7 @@ import {
 } from './lists.ts';
 import type { Finding as ResultFinding } from './findings.ts';
 import type { SpendRow } from './research-session.ts';
+import { list_runner, RUNNER_CLAIM_PREFIX, type ListRunner } from './runner.ts';
 import { TABLE } from './schema.ts';
 import { new_webhook_token } from './webhook.ts';
 
@@ -41,6 +42,8 @@ export type List = {
      * pass them to a client component.
      */
     source: InvokeDBSource | null;
+    /** How its items are researched: Managed Agents, or its owner's runner (lib/runner.ts). */
+    runner: ListRunner;
 };
 export type ListSummary = List & { counts: Record<ItemStatus, number>; total: number };
 export type Item = {
@@ -59,6 +62,8 @@ export type Item = {
     source_row_id: string;
     /** Why the answers couldn't be written back to that row; '' otherwise. */
     writeback_error: string;
+    /** When a runner claimed it; '' for items no runner claimed. */
+    claimed_at: string;
 };
 export type Finding = {
     id: string;
@@ -80,7 +85,8 @@ function to_list(row: Row): List {
         fields: parse_fields(row.fields),
         webhook_token: str(row.webhook_token),
         created_at: str(row.created_at),
-        source: to_source(row)
+        source: to_source(row),
+        runner: list_runner(row.runner)
     };
 }
 
@@ -110,7 +116,8 @@ function to_item(row: Row): Item {
             typeof row.cost_usd === 'number' && Number.isFinite(row.cost_usd) ? row.cost_usd : null,
         created_at: str(row.created_at),
         source_row_id: str(row.source_row_id),
-        writeback_error: str(row.writeback_error)
+        writeback_error: str(row.writeback_error),
+        claimed_at: str(row.claimed_at)
     };
 }
 
@@ -207,8 +214,12 @@ export async function get_list(
     return list && owns(user_id, list) ? list : null;
 }
 
+/**
+ * A new list of the user's. `runner` is how its items are researched (`managed` when not given);
+ * the caller checks the user may use it (lib/runner.ts chosen_runner).
+ */
 export async function create_list(
-    input: ListInput,
+    input: ListInput & { runner?: ListRunner },
     user_id: string,
     client: InvokeDB = db()
 ): Promise<void> {
@@ -220,9 +231,15 @@ export async function create_list(
             brief: input.brief,
             fields: JSON.stringify(input.fields),
             webhook_token: new_webhook_token(),
-            created_at: new Date().toISOString()
+            created_at: new Date().toISOString(),
+            runner: input.runner ?? 'managed'
         }
     ]);
+}
+
+/** The status a list's new items get: `queued` for its owner's runner, else `new`. */
+function first_status(list: Partial<Pick<List, 'runner'>>): ItemStatus {
+    return list.runner === 'local' ? 'queued' : 'new';
 }
 
 /** A list's items (the list from get_list), newest first. */
@@ -247,9 +264,12 @@ export async function get_item(
     return (await get_list(item.list_id, user_id, client)) ? item : null;
 }
 
-/** New items for a list (one from get_list), one per input, all with status `new`. */
+/**
+ * New items for a list (one from get_list), one per input, all `new` (`queued` on a `local` list,
+ * so they wait for its owner's runner and nothing calls Anthropic).
+ */
 export async function add_items(
-    list: Pick<List, 'id'>,
+    list: Pick<List, 'id'> & Partial<Pick<List, 'runner'>>,
     inputs: string[],
     client: InvokeDB = db()
 ): Promise<void> {
@@ -260,7 +280,7 @@ export async function add_items(
             inputs.map(input => ({
                 list_id: list.id,
                 input,
-                status: 'new',
+                status: first_status(list),
                 created_at: now,
                 updated_at: now
             }))
@@ -315,18 +335,24 @@ export async function get_new_items(
     limit: number,
     client: InvokeDB = db()
 ): Promise<Item[]> {
+    return (await get_items_with_status(list, 'new', client)).slice(0, limit);
+}
+
+/** A list's items with a status, oldest first. */
+export async function get_items_with_status(
+    list: Pick<List, 'id'>,
+    status: ItemStatus,
+    client: InvokeDB = db()
+): Promise<Item[]> {
     const rows = await client.query_all(TABLE.items, {
         filters: [
             { column: 'list_id', op: 'eq', value: list.id },
-            { column: 'status', op: 'eq', value: 'new' }
+            { column: 'status', op: 'eq', value: status }
         ],
         sort: [{ column: 'created_at', dir: 'asc' }]
     });
     // The filter is the database's; the check is ours
-    return rows
-        .map(to_item)
-        .filter(item => item.list_id === list.id && item.status === 'new')
-        .slice(0, limit);
+    return rows.map(to_item).filter(item => item.list_id === list.id && item.status === status);
 }
 
 /** An item and its list by the item's id, for research: no user check (see the top of the file). */
@@ -352,6 +378,7 @@ export type ItemChanges = Partial<{
     cost_usd: number;
     error: string;
     writeback_error: string;
+    claimed_at: string;
 }>;
 
 /**
@@ -380,12 +407,16 @@ export async function update_item(
  * (lib/research.ts) is checked against, since the cap is the app's, not one user's.
  */
 export async function get_spend_rows(client: InvokeDB = db()): Promise<SpendRow[]> {
-    const rows = await client.query_all(TABLE.items, { fields: ['status', 'cost_usd', 'updated_at'] });
+    const rows = await client.query_all(TABLE.items, {
+        fields: ['status', 'cost_usd', 'updated_at', 'session_id']
+    });
     return rows.map(row => ({
         status: str(row.status),
         cost_usd:
             typeof row.cost_usd === 'number' && Number.isFinite(row.cost_usd) ? row.cost_usd : null,
-        updated_at: str(row.updated_at)
+        updated_at: str(row.updated_at),
+        // Claimed by a runner: researched on its owner's subscription, not the app's key
+        local: str(row.session_id).startsWith(RUNNER_CLAIM_PREFIX)
     }));
 }
 
@@ -590,14 +621,15 @@ export async function set_invokedb_source(
 
 /**
  * New items for a list from rows of its watched table, one per row not already an item (by
- * `source_row_id`), all `new`; how many it added. Safe when the same delivery comes twice, even at
- * once (InvokeDB has no conditional writes): after inserting, the list's items are read again
- * and, of the items made from one row, every `new` one but the one with the smallest `_id` is
- * deleted. Every writer keeps that same item, so each row ends up as one item. (A copy another
- * writer started researching in between is left alone: it's never deleted while it runs.)
+ * `source_row_id`), all `new` (`queued` on a `local` list); how many it added. Safe when the
+ * same delivery comes twice, even at once (InvokeDB has no conditional writes): after inserting,
+ * the list's items are read again and, of the items made from one row, every `new` (or `queued`)
+ * one but the one with the smallest `_id` is deleted. Every writer keeps that same item, so each
+ * row ends up as one item. (A copy another writer started researching in between is left alone:
+ * it's never deleted while it runs.)
  */
 export async function add_source_items(
-    list: Pick<List, 'id'>,
+    list: Pick<List, 'id'> & Partial<Pick<List, 'runner'>>,
     rows: { row_id: string; input: string }[],
     client: InvokeDB = db()
 ): Promise<number> {
@@ -620,7 +652,7 @@ export async function add_source_items(
             [...missing].map(([row_id, input]) => ({
                 list_id: list.id,
                 input,
-                status: 'new',
+                status: first_status(list),
                 source_row_id: row_id,
                 created_at: now,
                 updated_at: now
@@ -637,8 +669,114 @@ export async function add_source_items(
     for (const row of sorted) {
         const row_id = str(row.source_row_id);
         if (!kept.has(row_id)) kept.add(row_id);
-        else if (item_status(row.status) === 'new') copies.push(row._id);
+        else if (item_status(row.status) === first_status(list)) copies.push(row._id);
     }
     if (copies.length) await client.delete(TABLE.items, copies);
     return missing.size;
+}
+
+/** A user's GitHub login by their docket_users `_id`; '' when there is no such user. */
+export async function get_user_login(user_id: string, client: InvokeDB = db()): Promise<string> {
+    if (!user_id) return '';
+    const [row] = await client.query_all(TABLE.users, { filters: by_id(user_id) });
+    return row && row._id === user_id ? str(row.login) : '';
+}
+
+// Runner tokens and claims (lib/runner.ts, lib/runner-api.ts). get_runner_tokens and
+// delete_runner_token take the signed-in user's id; find_runner_token takes the hash of the token
+// a runner sent, and everything a runner then reaches is the lists of that token's user.
+
+export type RunnerToken = {
+    id: string;
+    user_id: string;
+    name: string;
+    created_at: string;
+    last_used_at: string;
+    rate_window_at: string;
+    rate_count: number;
+};
+
+function to_runner_token(row: Row): RunnerToken {
+    return {
+        id: row._id,
+        user_id: str(row.user_id),
+        name: str(row.name),
+        created_at: str(row.created_at),
+        last_used_at: str(row.last_used_at),
+        rate_window_at: str(row.rate_window_at),
+        rate_count: typeof row.rate_count === 'number' ? row.rate_count : 0
+    };
+}
+
+/** The user's runner tokens, newest first (never the tokens themselves: only hashes are stored). */
+export async function get_runner_tokens(user_id: string, client: InvokeDB = db()): Promise<RunnerToken[]> {
+    if (!user_id) return [];
+    const rows = await client.query_all(TABLE.runner_tokens, {
+        filters: [{ column: 'user_id', op: 'eq', value: user_id }],
+        sort: newest_first
+    });
+    return rows.map(to_runner_token).filter(t => t.user_id === user_id);
+}
+
+/** Saves a new runner token of the user's, by its hash. */
+export async function create_runner_token(
+    user_id: string,
+    name: string,
+    token_hash: string,
+    client: InvokeDB = db()
+): Promise<void> {
+    if (!user_id) throw new Error('create_runner_token needs the owner');
+    await client.insert(TABLE.runner_tokens, [
+        { user_id, name, token_hash, created_at: new Date().toISOString(), rate_count: 0 }
+    ]);
+}
+
+/** Revokes one of the user's runner tokens (deletes it); false when the user has no such token. */
+export async function delete_runner_token(
+    id: string,
+    user_id: string,
+    client: InvokeDB = db()
+): Promise<boolean> {
+    if (!is_row_id(id) || !user_id) return false;
+    const [row] = await client.query_all(TABLE.runner_tokens, { filters: by_id(id) });
+    if (!row || row._id !== id || str(row.user_id) !== user_id) return false;
+    await client.delete(TABLE.runner_tokens, [id]);
+    return true;
+}
+
+/** The runner token with this hash; null when there is none (never made, or revoked). */
+export async function find_runner_token(
+    token_hash: string,
+    client: InvokeDB = db()
+): Promise<RunnerToken | null> {
+    if (!token_hash) return null;
+    const [row] = await client.query_all(TABLE.runner_tokens, {
+        filters: [{ column: 'token_hash', op: 'eq', value: token_hash }]
+    });
+    if (!row || row.token_hash !== token_hash) return null;
+    const token = to_runner_token(row);
+    return token.user_id ? token : null;
+}
+
+/** Saves a token's use: when, and its request count in the current rate window. */
+export async function touch_runner_token(
+    token: Pick<RunnerToken, 'id'>,
+    rate: { window_at: string; count: number },
+    now: string,
+    client: InvokeDB = db()
+): Promise<void> {
+    await client.update(TABLE.runner_tokens, [
+        { _id: token.id, last_used_at: now, rate_window_at: rate.window_at, rate_count: rate.count }
+    ]);
+}
+
+/** The user's lists researched by their runner (`local`), oldest first. */
+export async function get_runner_lists(user_id: string, client: InvokeDB = db()): Promise<List[]> {
+    if (!user_id) return [];
+    const rows = await client.query_all(TABLE.lists, {
+        filters: [{ column: 'user_id', op: 'eq', value: user_id }],
+        sort: [{ column: 'created_at', dir: 'asc' }]
+    });
+    // The filter is the database's; the check is ours, so a runner never gets another user's list
+    return rows.map(to_list).filter(list => owns(user_id, list) && list.runner === 'local');
 }

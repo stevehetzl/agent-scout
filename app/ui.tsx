@@ -6,6 +6,7 @@ import { ITEM_STATUSES, type ItemStatus } from '@/lib/lists';
 
 const STATUS_LABEL: Record<ItemStatus, string> = {
     new: 'New',
+    queued: 'Queued',
     researching: 'Researching',
     done: 'Done',
     failed: 'Failed'
@@ -45,7 +46,7 @@ export function StatusCounts({ counts, total }: { counts: Record<ItemStatus, num
         <>
             {total > 0 && (
                 <div className="progress" aria-hidden="true">
-                    {(['done', 'researching', 'failed', 'new'] as const).map(s =>
+                    {(['done', 'researching', 'failed', 'queued', 'new'] as const).map(s =>
                         counts[s] > 0 ? (
                             <span
                                 key={s}

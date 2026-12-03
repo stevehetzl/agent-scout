@@ -20,6 +20,8 @@ import type { SessionEvent, SessionInfo } from '../lib/research-session.ts';
 
 /** An in-memory stand-in for the InvokeDB client: `eq` filters, one sort column, writes counted. */
 function fake_db(tables: Record<string, Row[]> = {}) {
+    // The owner of LIST, whose login is in DOCKET_MANAGED_LOGINS (env below)
+    tables.docket_users ??= [{ _id: 'alice', login: 'alice' }];
     let next = 1;
     const fake = {
         tables,
@@ -115,8 +117,12 @@ const env = {
     DOCKET_AGENT_ID: 'agent_1',
     DOCKET_ENVIRONMENT_ID: 'env_1',
     DOCKET_ITEM_BUDGET_USD: '0.75',
-    ANTHROPIC_WEBHOOK_SIGNING_KEY: SIGNING_SECRET
+    ANTHROPIC_WEBHOOK_SIGNING_KEY: SIGNING_SECRET,
+    DOCKET_MANAGED_LOGINS: 'alice'
 };
+
+/** LIST as start_next_batch takes it. */
+const MANAGED = { id: 'L1', user_id: 'alice', runner: 'managed' as const, brief: 'b', fields: [] };
 
 const LIST = { _id: 'L1', user_id: 'alice', name: 'Companies', brief: 'What they do', fields: '[]' };
 
@@ -246,7 +252,7 @@ test('start_next_batch starts at most 10 new items, oldest first, and leaves the
     items.push({ _id: 'O', list_id: 'L2', input: 'other list', status: 'new', created_at: '2026-01-01' });
     const db = fake_db({ docket_lists: [{ ...LIST }], docket_items: items });
     const client = fake_client();
-    const result = await start_next_batch({ id: 'L1', brief: 'b', fields: [] }, { client, db, env });
+    const result = await start_next_batch(MANAGED, { client, db, env });
     assert.deepEqual(result, { started: 10, waiting: 1, capped: false });
     assert.equal(client.created.length, 10);
     assert.deepEqual(
@@ -273,7 +279,7 @@ test('nothing starts past the monthly cap, counting running sessions at their fu
     const capped_env = { ...env, DOCKET_ITEM_BUDGET_USD: '1', DOCKET_MONTHLY_CAP_USD: '5' };
     const db = fake_db({ docket_lists: [{ ...LIST }], docket_items: items });
     const client = fake_client();
-    const list = { id: 'L1', brief: 'b', fields: [] };
+    const list = MANAGED;
     // 2.50 spent + 1.00 reserved: room for one more session at 1.00
     assert.deepEqual(await start_next_batch(list, { client, db, env: capped_env }), {
         started: 1,
@@ -289,6 +295,42 @@ test('nothing starts past the monthly cap, counting running sessions at their fu
     });
     assert.equal(client.created.length, 1);
     assert.equal(db.tables.docket_items.find(r => r._id === 'N2')?.status, 'new');
+});
+
+test("the app's key never researches a list whose owner is not in DOCKET_MANAGED_LOGINS", async () => {
+    const items = (): Row[] => [{ _id: 'N1', list_id: 'L1', input: 'a', status: 'new', created_at: '1' }];
+    for (const managed of [undefined, '', 'bob', 'alice-other']) {
+        const db = fake_db({ docket_lists: [{ ...LIST }], docket_items: items() });
+        const client = fake_client();
+        const result = await start_next_batch(MANAGED, {
+            client,
+            db,
+            env: { ...env, DOCKET_MANAGED_LOGINS: managed }
+        });
+        assert.deepEqual(result, { started: 0, waiting: 1, capped: false, not_allowed: true }, String(managed));
+        assert.equal(client.created.length, 0);
+        assert.equal(db.tables.docket_items[0].status, 'new');
+    }
+    // An owner with no user row is nobody's login
+    const db = fake_db({ docket_lists: [{ ...LIST }], docket_items: items(), docket_users: [] });
+    const client = fake_client();
+    assert.equal((await start_next_batch(MANAGED, { client, db, env })).started, 0);
+    assert.equal(client.created.length, 0);
+});
+
+test("a local list's items are never started on Managed Agents, even the owner's", async () => {
+    const db = fake_db({
+        docket_lists: [{ ...LIST, runner: 'local' }],
+        docket_items: [
+            { _id: 'N1', list_id: 'L1', input: 'a', status: 'new', created_at: '1' },
+            { _id: 'Q1', list_id: 'L1', input: 'b', status: 'queued', created_at: '2' }
+        ]
+    });
+    const client = fake_client();
+    const result = await start_next_batch({ ...MANAGED, runner: 'local' }, { client, db, env });
+    assert.deepEqual(result, { started: 0, waiting: 0, capped: false });
+    assert.equal(client.created.length, 0);
+    assert.equal(db.writes, 0);
 });
 
 test('two requests starting the same item at once make one session', async () => {

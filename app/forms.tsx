@@ -1,11 +1,14 @@
 'use client';
 
+import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import {
     add_items_action,
     create_list_action,
+    create_runner_token_action,
     disconnect_invokedb_action,
     research_action,
+    revoke_runner_token_action,
     save_invokedb_source_action,
     rotate_webhook_token_action,
     type FormState
@@ -13,6 +16,7 @@ import {
 import { FIELD_TYPES } from '@/lib/fields';
 import { MAX_BRIEF, MAX_ITEMS_AT_ONCE, MAX_NAME } from '@/lib/lists';
 import { MAX_STARTS_PER_REQUEST } from '@/lib/research-session';
+import { MAX_TOKEN_NAME } from '@/lib/runner-limits';
 import { MAX_INPUT, MAX_ITEMS_PER_HOUR, MAX_ITEMS_PER_REQUEST } from '@/lib/webhook-limits';
 
 const initial: FormState = { errors: [] };
@@ -34,8 +38,14 @@ function Feedback({ state }: { state: FormState }) {
     ) : null;
 }
 
-export function NewListForm() {
+/**
+ * The form that makes a list. `can_manage` is whether the user may have the app's key research it
+ * (DOCKET_MANAGED_LOGINS); only then is there a choice. Everyone else's lists are researched by
+ * their own runner, and the server checks that too.
+ */
+export function NewListForm({ can_manage }: { can_manage: boolean }) {
     const [state, action, pending] = useActionState(create_list_action, initial);
+    const runner = state.values?.runner || 'managed';
     return (
         <form action={action} className="form">
             <label className="field">
@@ -72,9 +82,81 @@ export function NewListForm() {
                 />
                 <span className="hint">Types: {FIELD_TYPES.join(', ')} (text if left out).</span>
             </label>
+            {can_manage ? (
+                <fieldset className="field choice">
+                    <legend>Who researches it</legend>
+                    <label>
+                        <input type="radio" name="runner" value="managed" defaultChecked={runner !== 'local'} />{' '}
+                        Docket, on Claude Managed Agents (the app&apos;s API key)
+                    </label>
+                    <label>
+                        <input type="radio" name="runner" value="local" defaultChecked={runner === 'local'} />{' '}
+                        Your own runner, with your Claude subscription (
+                        <Link href="/settings">runner tokens</Link>)
+                    </label>
+                </fieldset>
+            ) : (
+                <p className="hint">
+                    Your own runner researches this list&apos;s items, with your Claude subscription. Make
+                    a runner token in <Link href="/settings">Settings</Link> to set it up.
+                </p>
+            )}
             <Feedback state={state} />
             <button className="btn-primary" disabled={pending}>
                 {pending ? 'Making…' : 'Make the list'}
+            </button>
+        </form>
+    );
+}
+
+/** Makes a runner token; the new token is shown once, here, and never again. */
+export function RunnerTokenForm() {
+    const [state, action, pending] = useActionState(create_runner_token_action, initial);
+    return (
+        <form action={action} className="form">
+            <label className="field">
+                Name
+                <input
+                    name="name"
+                    required
+                    maxLength={MAX_TOKEN_NAME}
+                    placeholder="Mac mini"
+                    defaultValue={state.values?.name}
+                />
+            </label>
+            <Feedback state={state} />
+            {state.token && (
+                <div className="code-block">
+                    <div className="code-block-head">
+                        <span>DOCKET_RUNNER_TOKEN</span>
+                        <CopyButton text={state.token} label="Copy the token" />
+                    </div>
+                    <pre className="code">{state.token}</pre>
+                </div>
+            )}
+            <button className="btn-primary" disabled={pending}>
+                {pending ? 'Making…' : 'Make a runner token'}
+            </button>
+        </form>
+    );
+}
+
+/** Revokes a runner token, after asking. */
+export function RevokeTokenButton({ token_id, name }: { token_id: string; name: string }) {
+    const [state, action, pending] = useActionState(
+        revoke_runner_token_action.bind(null, token_id),
+        initial
+    );
+    return (
+        <form
+            action={action}
+            onSubmit={e => {
+                if (!confirm(`Revoke "${name}"? A runner using it stops at once.`)) e.preventDefault();
+            }}
+        >
+            <Feedback state={state} />
+            <button className="btn-small" disabled={pending}>
+                {pending ? 'Revoking…' : 'Revoke'}
             </button>
         </form>
     );

@@ -45,7 +45,7 @@ export function parse_item_lines(text: unknown): Checked<string[]> {
     return { ok: true, value: lines };
 }
 
-export const ITEM_STATUSES = ['new', 'researching', 'done', 'failed'] as const;
+export const ITEM_STATUSES = ['new', 'queued', 'researching', 'done', 'failed'] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
 /** A stored status as one of ITEM_STATUSES; anything else is `new`. */
@@ -55,7 +55,7 @@ export function item_status(value: unknown): ItemStatus {
 
 /** How many items have each status; an unknown status counts as new. */
 export function count_by_status(items: Record<string, unknown>[]): Record<ItemStatus, number> {
-    const counts: Record<ItemStatus, number> = { new: 0, researching: 0, done: 0, failed: 0 };
+    const counts: Record<ItemStatus, number> = { new: 0, queued: 0, researching: 0, done: 0, failed: 0 };
     for (const item of items) counts[item_status(item.status)]++;
     return counts;
 }
@@ -67,7 +67,7 @@ export function count_by_status(items: Record<string, unknown>[]): Record<ItemSt
  */
 export const MAX_COUNT_AGE_MS = 60 * 60 * 1000;
 
-/** The item counts stored on a list row, from their JSON text; null unless all four are there. */
+/** The item counts stored on a list row, from their JSON text; null unless every status is there. */
 export function parse_counts(json: unknown): Record<ItemStatus, number> | null {
     if (typeof json !== 'string' || !json.trim()) return null;
     let value: unknown;
