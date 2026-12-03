@@ -25,10 +25,11 @@ export type WriteBack = 'written' | 'nothing' | 'failed';
  */
 export async function write_back(
     item: Pick<Item, 'id' | 'list_id' | 'source_row_id' | 'writeback_error'>,
-    list: Pick<List, 'source'> | null,
+    list: (Pick<List, 'source'> & Partial<Pick<List, 'demo'>>) | null,
     answers: Record<string, unknown>,
     deps: WriteBackDeps = {}
 ): Promise<WriteBack> {
+    if (list?.demo) return 'nothing'; // a demo list is never written back
     const source = list?.source;
     if (!item.source_row_id || !source?.table) return 'nothing';
     const row = write_back_row(item.source_row_id, answers, source.answer_columns);

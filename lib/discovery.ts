@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { DEMO_READ_ONLY } from './auth.ts';
 import { month_spend, resolve_deps, why, type ResearchClient, type ResearchDeps } from './agent-client.ts';
 import {
     add_items,
@@ -50,13 +51,14 @@ const COULD_NOT_START = 'The search could not be started. Try again in a moment.
  * a random key in its metadata, and one user message (the request and the list's items, delimited
  * as data). Refused while another search of the list is running, and when it wouldn't fit under
  * the monthly cap. The discovery row is saved before the session is made, and marked `failed` if
- * the session can't be made.
+ * the session can't be made. A demo list is refused before anything is called.
  */
 export async function start_discovery(
-    list: Pick<List, 'id'>,
+    list: Pick<List, 'id'> & Partial<Pick<List, 'demo'>>,
     input: DiscoveryRequest,
     given: ResearchDeps = {}
 ): Promise<Started> {
+    if (list.demo) return { ok: false, error: DEMO_READ_ONLY };
     const { client, db, env } = resolve_deps(given);
     const agent = env.DOCKET_FINDER_AGENT_ID?.trim();
     const environment_id = env.DOCKET_ENVIRONMENT_ID?.trim();
@@ -183,11 +185,12 @@ export type Added ={ ok: true; added: number; skipped: number } | { ok: false; e
  * starts the research.
  */
 export async function add_suggestions(
-    list: Pick<List, 'id'>,
+    list: Pick<List, 'id'> & Partial<Pick<List, 'demo'>>,
     discovery_id: string,
     picked: number[],
     db: InvokeDB
 ): Promise<Added> {
+    if (list.demo) return { ok: false, error: DEMO_READ_ONLY };
     const discovery = await get_discovery(discovery_id, list, db);
     if (!discovery) return { ok: false, error: 'Those suggestions no longer exist.' };
     if (discovery.status === 'added') return { ok: false, error: 'These suggestions were already added.' };

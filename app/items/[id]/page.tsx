@@ -27,6 +27,8 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
     if (!item) notFound();
     const findings = await get_findings(item);
     const answers = Object.entries(item.answers);
+    // The demo is read only: no Retry
+    const can_retry = item.status === 'failed' && !user.demo;
     const pending_text =
         item.status === 'researching'
             ? 'Being researched…'
@@ -61,10 +63,10 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
                             </a>
                         </p>
                     )}
-                    {item.status === 'failed' && <RetryItemButton item_id={item.id} />}
+                    {can_retry && <RetryItemButton item_id={item.id} />}
                 </div>
             )}
-            {item.status === 'failed' && !item.error && !item.session_id && (
+            {can_retry && !item.error && !item.session_id && (
                 <RetryItemButton item_id={item.id} />
             )}
 

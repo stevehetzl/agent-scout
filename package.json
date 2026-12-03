@@ -12,9 +12,10 @@
         "start": "next start",
         "lint": "eslint",
         "typecheck": "next typegen && tsc --noEmit",
-        "test": "node --conditions=react-server --test \"test/**/*.test.ts\"",
+        "test": "node --conditions=react-server --import ./test/support/register.mjs --experimental-test-module-mocks --test \"test/**/*.test.ts\"",
         "setup-tables": "node scripts/setup-tables.mjs",
-        "setup-agent": "node scripts/setup-agent.mjs"
+        "setup-agent": "node scripts/setup-agent.mjs",
+        "seed-demo": "node --conditions=react-server scripts/seed-demo.mjs"
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^1.16.0",

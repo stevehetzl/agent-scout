@@ -46,6 +46,7 @@ export const CLAIM_PREFIX = 'claim:';
 async function claim(item_id: string, db: InvokeDB): Promise<Item | null> {
     const before = await get_item_for_research(item_id, db);
     if (!before || before.item.status !== 'new') return null;
+    if (before.list?.demo) return null; // a demo list's items are never researched
     const token = CLAIM_PREFIX + randomUUID();
     await update_item(before.item, { status: 'researching', session_id: token, error: '' }, db);
     const after = await get_item_for_research(item_id, db);
@@ -114,12 +115,14 @@ export async function start_research(
  * Starts the next of a list's `new` items, oldest first, at most MAX_STARTS_PER_REQUEST, and only
  * as many as fit under the monthly cap (DOCKET_MONTHLY_CAP_USD): this month's costs plus a full
  * budget for every session still running and every one about to start. Returns how many started,
- * how many are still waiting after them, and whether the cap held any back.
+ * how many are still waiting after them, and whether the cap held any back. A demo list starts
+ * nothing and calls nothing: its `new` items are sample data.
  */
 export async function start_next_batch(
-    list: Pick<List, 'id' | 'brief' | 'fields'>,
+    list: Pick<List, 'id' | 'brief' | 'fields'> & Partial<Pick<List, 'demo'>>,
     given: ResearchDeps = {}
 ): Promise<{ started: number; waiting: number; capped: boolean }> {
+    if (list.demo) return { started: 0, waiting: 0, capped: false };
     const d = deps(given);
     const batch = await get_new_items(list, MAX_STARTS_PER_REQUEST + 1, d.db);
     const wanted = Math.min(batch.length, MAX_STARTS_PER_REQUEST);
@@ -169,7 +172,7 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
     // Not one of the app's research sessions: a discovery's, or nothing the app knows
     if (!item_id) return handle_discovery_session(session, { client, db });
     const found = await get_item_for_research(item_id, db);
-    if (!found) return 'ignored';
+    if (!found || found.list?.demo) return 'ignored'; // a demo list's items are sample data
     const { item } = found;
     if (item.status === 'done' || item.status === 'failed') return 'duplicate';
     // An item that went back to `new`, or that a later session researches, isn't this session's

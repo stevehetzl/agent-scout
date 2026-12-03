@@ -390,6 +390,36 @@ main {
     justify-content: center;
 }
 
+.hero-form {
+    width: 100%;
+    margin-top: -0.5rem;
+}
+
+.hero-card .small {
+    margin: -0.5rem 0 0;
+}
+
+/* ---------- The demo bar (a demo session: read only) ---------- */
+
+.demo-bar {
+    background: var(--tint-info);
+    border-bottom: 1px solid color-mix(in srgb, var(--info) 35%, transparent);
+    color: var(--info);
+    font-size: 0.875rem;
+}
+
+.demo-bar p {
+    max-width: var(--page);
+    margin: 0 auto;
+    padding: 0.5rem 1.25rem;
+}
+
+.demo-bar a {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+}
+
 .hero-steps {
     list-style: none;
     margin: 0.25rem 0 0;

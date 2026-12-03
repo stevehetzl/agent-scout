@@ -58,7 +58,8 @@ export async function handle_invokedb_webhook(
         return UNAVAILABLE;
     }
     const source = list?.source;
-    if (!list || !source?.secret) return UNAUTHORIZED;
+    // A demo list never watches a table: refused like one that doesn't exist
+    if (!list || list.demo || !source?.secret) return UNAUTHORIZED;
     let secret: string;
     try {
         secret = deps.encryption_key ? decrypt(source.secret, deps.encryption_key) : decrypt(source.secret);

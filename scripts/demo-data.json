@@ -1,0 +1,348 @@
+{
+    "login": "demo",
+    "lists": [
+        {
+            "name": "Climate-tech startups to meet",
+            "brief": "For each startup: what it does in one line, its funding stage and total raised, where it's based, and whether it's hiring. Prefer the company's own site and recent funding announcements.",
+            "fields": [
+                { "name": "stage", "type": "text", "description": "Latest funding round (pre-seed, seed, Series A…)" },
+                { "name": "total_raised_usd", "type": "number", "description": "Total disclosed funding in US dollars" },
+                { "name": "hq", "type": "text", "description": "City and country of the headquarters" },
+                { "name": "hiring", "type": "boolean", "description": "Has open roles on its careers page" }
+            ],
+            "items": [
+                {
+                    "input": "Brightloop Energy",
+                    "status": "done",
+                    "summary": "Brightloop makes modular sodium-ion batteries for small commercial buildings, sold as a subscription with no upfront cost. It raised a $14M Series A in March and has 9 open roles.",
+                    "answers": { "stage": "Series A", "total_raised_usd": 18500000, "hq": "Rotterdam, Netherlands", "hiring": true },
+                    "cost_usd": 0.42,
+                    "findings": [
+                        { "claim": "Brightloop raised a $14M Series A, bringing its total to $18.5M.", "source_url": "https://news.example/brightloop-series-a", "source_title": "Brightloop Energy raises $14M to put batteries in every shop", "quote": "The $14 million round brings total funding to $18.5 million.", "confidence": "high" },
+                        { "claim": "Its batteries are sodium-ion and sold as a monthly subscription.", "source_url": "https://brightloop.example/how-it-works", "source_title": "How it works | Brightloop", "quote": "Our sodium-ion packs are installed for free; you pay a flat monthly fee.", "confidence": "high" },
+                        { "claim": "The careers page lists 9 open roles, most in Rotterdam.", "source_url": "https://brightloop.example/careers", "source_title": "Careers | Brightloop", "quote": "9 open positions", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Verdant Grid Labs",
+                    "status": "done",
+                    "summary": "Verdant Grid Labs sells software that schedules EV fleet charging around grid prices and local solar. Seed-stage, $4.2M raised, based in Austin; not hiring at the moment.",
+                    "answers": { "stage": "Seed", "total_raised_usd": 4200000, "hq": "Austin, USA", "hiring": false },
+                    "cost_usd": 0.31,
+                    "findings": [
+                        { "claim": "Verdant's software schedules fleet charging around grid prices and on-site solar.", "source_url": "https://verdantgrid.example/", "source_title": "Verdant Grid Labs: smarter fleet charging", "quote": "Charge when power is cheapest and cleanest, automatically.", "confidence": "high" },
+                        { "claim": "It closed a $4.2M seed round led by a climate fund.", "source_url": "https://news.example/verdant-seed", "source_title": "Verdant Grid Labs closes $4.2M seed", "quote": "Verdant Grid Labs has closed a $4.2 million seed round.", "confidence": "high" },
+                        { "claim": "The careers page has no open roles.", "source_url": "https://verdantgrid.example/jobs", "source_title": "Jobs | Verdant Grid Labs", "quote": "No open roles right now. Check back soon.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Kelpwise",
+                    "status": "done",
+                    "summary": "Kelpwise farms seaweed off the Norwegian coast and turns it into a feed additive that cuts methane from cattle. Series B, $61M raised in total, hiring for farm operations.",
+                    "answers": { "stage": "Series B", "total_raised_usd": 61000000, "hq": "Bergen, Norway", "hiring": true },
+                    "cost_usd": 0.55,
+                    "findings": [
+                        { "claim": "Kelpwise's feed additive is made from farmed seaweed and aims to reduce cattle methane.", "source_url": "https://kelpwise.example/product", "source_title": "Our additive | Kelpwise", "quote": "A seaweed-based additive that reduces enteric methane in trials.", "confidence": "high" },
+                        { "claim": "Its $40M Series B brought total funding to about $61M.", "source_url": "https://news.example/kelpwise-series-b", "source_title": "Kelpwise lands $40M Series B", "quote": "…taking total funding to roughly $61 million.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Heatform",
+                    "status": "done",
+                    "summary": "Heatform builds industrial heat pumps that reach 200 °C for food and paper plants. It raised a $9M seed extension and is based in Munich, with open engineering roles.",
+                    "answers": { "stage": "Seed", "total_raised_usd": 12000000, "hq": "Munich, Germany", "hiring": true },
+                    "cost_usd": 0.38,
+                    "findings": [
+                        { "claim": "Heatform's heat pumps deliver process heat up to 200 °C.", "source_url": "https://heatform.example/technology", "source_title": "Technology | Heatform", "quote": "Process steam and hot air up to 200 °C, from electricity.", "confidence": "high" },
+                        { "claim": "A $9M seed extension took total funding to $12M.", "source_url": "https://news.example/heatform-extension", "source_title": "Heatform extends seed to $12M", "quote": "The $9 million extension brings Heatform's seed funding to $12 million.", "confidence": "high" }
+                    ]
+                },
+                {
+                    "input": "Carbonmint",
+                    "status": "done",
+                    "summary": "Carbonmint verifies carbon removal projects with satellite data and sells the credits on its marketplace. Series A, $22M raised, London-based; hiring data scientists.",
+                    "answers": { "stage": "Series A", "total_raised_usd": 22000000, "hq": "London, UK", "hiring": true },
+                    "cost_usd": 0.47,
+                    "findings": [
+                        { "claim": "Carbonmint uses satellite imagery to verify carbon removal projects.", "source_url": "https://carbonmint.example/verification", "source_title": "Verification | Carbonmint", "quote": "Every project is checked against satellite data each quarter.", "confidence": "high" },
+                        { "claim": "It has raised $22M, most recently a Series A.", "source_url": "https://news.example/carbonmint-a", "source_title": "Carbonmint raises Series A", "quote": "…bringing total funding to $22 million.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Tidewater Hydrogen",
+                    "status": "done",
+                    "summary": "Tidewater Hydrogen makes electrolysers designed to run on seawater for port operators. Pre-seed, $1.5M raised, based in Halifax. No hiring page found.",
+                    "answers": { "stage": "Pre-seed", "total_raised_usd": 1500000, "hq": "Halifax, Canada", "hiring": null },
+                    "cost_usd": 0.29,
+                    "findings": [
+                        { "claim": "Tidewater's electrolysers are designed to run on seawater.", "source_url": "https://tidewaterh2.example/", "source_title": "Tidewater Hydrogen", "quote": "Green hydrogen straight from seawater, built for ports.", "confidence": "high" },
+                        { "claim": "It raised a $1.5M pre-seed round.", "source_url": "https://news.example/tidewater-preseed", "source_title": "Tidewater Hydrogen raises pre-seed", "quote": "a $1.5 million pre-seed round", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Solstice Roofworks",
+                    "status": "done",
+                    "summary": "Solstice Roofworks sells solar roof tiles that install like ordinary tiles, through local roofers. Series A, $27M raised, based in Phoenix; hiring installers and sales.",
+                    "answers": { "stage": "Series A", "total_raised_usd": 27000000, "hq": "Phoenix, USA", "hiring": true },
+                    "cost_usd": 0.36,
+                    "findings": [
+                        { "claim": "Solstice sells solar tiles through a network of local roofers.", "source_url": "https://solsticeroof.example/installers", "source_title": "Become an installer | Solstice", "quote": "Our tiles are installed by trained local roofers.", "confidence": "high" },
+                        { "claim": "Its Series A brought total funding to $27M.", "source_url": "https://news.example/solstice-a", "source_title": "Solstice Roofworks raises $20M Series A", "quote": "…for a total of $27 million raised to date.", "confidence": "high" }
+                    ]
+                },
+                {
+                    "input": "Mycelia Materials",
+                    "status": "done",
+                    "summary": "Mycelia Materials grows packaging foam from mushroom roots as a plastic replacement for electronics shipping. Seed, $6M raised, based in Ghent; one open role.",
+                    "answers": { "stage": "Seed", "total_raised_usd": 6000000, "hq": "Ghent, Belgium", "hiring": true },
+                    "cost_usd": 0.33,
+                    "findings": [
+                        { "claim": "Its packaging is grown from mycelium and replaces polystyrene foam.", "source_url": "https://mycelia.example/", "source_title": "Mycelia Materials", "quote": "Packaging grown in 7 days, compostable in 30.", "confidence": "high" },
+                        { "claim": "It raised a $6M seed round.", "source_url": "https://news.example/mycelia-seed", "source_title": "Mycelia Materials raises $6M", "quote": "a $6 million seed round", "confidence": "high" }
+                    ]
+                },
+                {
+                    "input": "Gridwise Analytics",
+                    "status": "done",
+                    "summary": "Gridwise forecasts congestion on regional power grids for utilities and developers. Series A, $15M raised, Copenhagen; hiring engineers.",
+                    "answers": { "stage": "Series A", "total_raised_usd": 15000000, "hq": "Copenhagen, Denmark", "hiring": true },
+                    "cost_usd": 0.4,
+                    "findings": [
+                        { "claim": "Gridwise sells grid congestion forecasts to utilities.", "source_url": "https://gridwise.example/utilities", "source_title": "For utilities | Gridwise", "quote": "Hour-by-hour congestion forecasts, 14 days out.", "confidence": "high" },
+                        { "claim": "It raised a $12M Series A after a $3M seed.", "source_url": "https://news.example/gridwise-a", "source_title": "Gridwise raises $12M", "quote": "The Series A follows a $3 million seed round.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Aquifer Rx",
+                    "status": "done",
+                    "summary": "Aquifer Rx makes low-energy desalination membranes for farms. Seed, about $5M raised; based in Tel Aviv. Hiring wasn't clear from its site.",
+                    "answers": { "stage": "Seed", "total_raised_usd": 5000000, "hq": "Tel Aviv, Israel", "hiring": null },
+                    "cost_usd": 0.27,
+                    "findings": [
+                        { "claim": "Aquifer Rx's membranes are aimed at farm-scale desalination.", "source_url": "https://aquiferrx.example/", "source_title": "Aquifer Rx", "quote": "Desalination sized for a farm, not a city.", "confidence": "high" },
+                        { "claim": "Its seed round was reported at about $5M.", "source_url": "https://news.example/aquifer-seed", "source_title": "Aquifer Rx raises seed funding", "quote": "about $5 million", "confidence": "low" }
+                    ]
+                },
+                {
+                    "input": "Northwind Retrofit",
+                    "status": "researching"
+                },
+                {
+                    "input": "Peatguard",
+                    "status": "new"
+                }
+            ]
+        },
+        {
+            "name": "Low-profile mechanical keyboards under $200",
+            "brief": "For each keyboard: the price, the layout, whether it's wireless and hot-swappable, and the official product page. Note anything a reviewer called out as a drawback.",
+            "fields": [
+                { "name": "price_usd", "type": "number", "description": "List price in US dollars" },
+                { "name": "layout", "type": "text", "description": "75%, TKL, full size…" },
+                { "name": "wireless", "type": "boolean", "description": "Bluetooth or 2.4 GHz" },
+                { "name": "hot_swap", "type": "boolean", "description": "Switches can be swapped without soldering" },
+                { "name": "product_page", "type": "url", "description": "The maker's page for it" }
+            ],
+            "items": [
+                {
+                    "input": "Lumen Slim 75",
+                    "status": "done",
+                    "summary": "A 75% low-profile board at $129 with Bluetooth and 2.4 GHz, and hot-swap sockets. Reviewers liked the battery life but found the stock keycaps slippery.",
+                    "answers": { "price_usd": 129, "layout": "75%", "wireless": true, "hot_swap": true, "product_page": "https://lumenkeys.example/slim-75" },
+                    "cost_usd": 0.24,
+                    "findings": [
+                        { "claim": "The Slim 75 lists at $129 and connects by Bluetooth or 2.4 GHz.", "source_url": "https://lumenkeys.example/slim-75", "source_title": "Lumen Slim 75 | Lumen Keys", "quote": "$129 · Bluetooth 5.1 and 2.4 GHz", "confidence": "high" },
+                        { "claim": "A reviewer found the stock keycaps slippery.", "source_url": "https://reviews.example/lumen-slim-75", "source_title": "Lumen Slim 75 review", "quote": "The shine-prone ABS caps get slippery within weeks.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Pebblekey Air",
+                    "status": "done",
+                    "summary": "A full-size low-profile wireless board at $99, not hot-swappable. Praised for its quiet switches; criticised for no USB-C wired mode.",
+                    "answers": { "price_usd": 99, "layout": "Full size", "wireless": true, "hot_swap": false, "product_page": "https://pebblekey.example/air" },
+                    "cost_usd": 0.21,
+                    "findings": [
+                        { "claim": "The Pebblekey Air costs $99 and its switches are soldered.", "source_url": "https://pebblekey.example/air", "source_title": "Pebblekey Air", "quote": "$99 · Soldered low-profile switches", "confidence": "high" },
+                        { "claim": "It can't be used wired over USB-C.", "source_url": "https://reviews.example/pebblekey-air", "source_title": "Pebblekey Air review: quiet, but wireless only", "quote": "The USB-C port only charges; there is no wired mode.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Vantage LP TKL",
+                    "status": "done",
+                    "summary": "A tenkeyless low-profile board at $149, wired and wireless, hot-swappable. Reviewers liked the aluminium case; the software is Windows-only.",
+                    "answers": { "price_usd": 149, "layout": "TKL", "wireless": true, "hot_swap": true, "product_page": "https://vantagegear.example/lp-tkl" },
+                    "cost_usd": 0.26,
+                    "findings": [
+                        { "claim": "The LP TKL is $149 with an aluminium case and hot-swap sockets.", "source_url": "https://vantagegear.example/lp-tkl", "source_title": "Vantage LP TKL", "quote": "CNC aluminium case · hot-swappable · $149", "confidence": "high" },
+                        { "claim": "Its configuration software only runs on Windows.", "source_url": "https://reviews.example/vantage-lp-tkl", "source_title": "Vantage LP TKL review", "quote": "Mac users get no remapping: the app is Windows-only.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Driftwood 65 Low",
+                    "status": "done",
+                    "summary": "A 65% low-profile board at $119, wireless, hot-swappable. Compact but has no function row; reviewers noted a rattly space bar.",
+                    "answers": { "price_usd": 119, "layout": "65%", "wireless": true, "hot_swap": true, "product_page": "https://driftwoodkb.example/65-low" },
+                    "cost_usd": 0.22,
+                    "findings": [
+                        { "claim": "The Driftwood 65 Low is $119, wireless and hot-swappable.", "source_url": "https://driftwoodkb.example/65-low", "source_title": "Driftwood 65 Low", "quote": "$119 · tri-mode wireless · hot-swap", "confidence": "high" },
+                        { "claim": "A reviewer noted a rattly space bar.", "source_url": "https://reviews.example/driftwood-65-low", "source_title": "Driftwood 65 Low review", "quote": "The space bar rattles out of the box.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Orbit Flat 96",
+                    "status": "done",
+                    "summary": "A 96% compact full-size board at $179 with a number pad, wireless, not hot-swappable. Reviewers liked the layout; the battery is not replaceable.",
+                    "answers": { "price_usd": 179, "layout": "96%", "wireless": true, "hot_swap": false, "product_page": "https://orbitkeys.example/flat-96" },
+                    "cost_usd": 0.28,
+                    "findings": [
+                        { "claim": "The Flat 96 costs $179 and keeps a number pad in a compact layout.", "source_url": "https://orbitkeys.example/flat-96", "source_title": "Orbit Flat 96", "quote": "A number pad without the width · $179", "confidence": "high" },
+                        { "claim": "The battery is glued in and not user-replaceable.", "source_url": "https://reviews.example/orbit-flat-96", "source_title": "Orbit Flat 96 teardown", "quote": "The battery is glued to the plate.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Quill Low 75 Wired",
+                    "status": "done",
+                    "summary": "A wired-only 75% low-profile board at $79, hot-swappable. The cheapest on the list; reviewers flagged a plastic case that flexes.",
+                    "answers": { "price_usd": 79, "layout": "75%", "wireless": false, "hot_swap": true, "product_page": "https://quillkb.example/low-75" },
+                    "cost_usd": 0.19,
+                    "findings": [
+                        { "claim": "The Quill Low 75 is wired only and costs $79.", "source_url": "https://quillkb.example/low-75", "source_title": "Quill Low 75", "quote": "USB-C wired · $79", "confidence": "high" },
+                        { "claim": "Its plastic case flexes under pressure.", "source_url": "https://reviews.example/quill-low-75", "source_title": "Quill Low 75 review", "quote": "There's noticeable flex in the middle of the case.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Harbor Thin TKL",
+                    "status": "done",
+                    "summary": "A tenkeyless low-profile board at $199, wireless and hot-swappable, with a gasket mount. At the top of the budget; reviewers said it's the best-typing of the group.",
+                    "answers": { "price_usd": 199, "layout": "TKL", "wireless": true, "hot_swap": true, "product_page": "https://harborkeys.example/thin-tkl" },
+                    "cost_usd": 0.3,
+                    "findings": [
+                        { "claim": "The Harbor Thin TKL lists at $199 with a gasket mount.", "source_url": "https://harborkeys.example/thin-tkl", "source_title": "Harbor Thin TKL", "quote": "Gasket-mounted · $199", "confidence": "high" },
+                        { "claim": "A reviewer rated its typing feel the best of the low-profile boards tested.", "source_url": "https://reviews.example/low-profile-roundup", "source_title": "Low-profile keyboard roundup", "quote": "The Harbor types best of the lot.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Fern 60 Slim",
+                    "status": "done",
+                    "summary": "A 60% low-profile board at $89, Bluetooth only, not hot-swappable. Very portable; no arrow keys without a layer.",
+                    "answers": { "price_usd": 89, "layout": "60%", "wireless": true, "hot_swap": false, "product_page": "https://fernkb.example/60-slim" },
+                    "cost_usd": 0.2,
+                    "findings": [
+                        { "claim": "The Fern 60 Slim is $89 and Bluetooth only.", "source_url": "https://fernkb.example/60-slim", "source_title": "Fern 60 Slim", "quote": "Bluetooth · $89", "confidence": "high" },
+                        { "claim": "The arrow keys are on a second layer.", "source_url": "https://reviews.example/fern-60-slim", "source_title": "Fern 60 Slim review", "quote": "Arrows live behind the Fn key.", "confidence": "high" }
+                    ]
+                },
+                {
+                    "input": "Canopy LP 75 Pro",
+                    "status": "done",
+                    "summary": "A 75% low-profile board at $159, wireless and hot-swappable, with a knob. Reviewers liked the knob and disliked the bright default lighting.",
+                    "answers": { "price_usd": 159, "layout": "75%", "wireless": true, "hot_swap": true, "product_page": "https://canopygear.example/lp-75-pro" },
+                    "cost_usd": 0.25,
+                    "findings": [
+                        { "claim": "The LP 75 Pro is $159 and has a volume knob.", "source_url": "https://canopygear.example/lp-75-pro", "source_title": "Canopy LP 75 Pro", "quote": "Aluminium knob · $159", "confidence": "high" },
+                        { "claim": "A reviewer found the default lighting too bright.", "source_url": "https://reviews.example/canopy-lp-75-pro", "source_title": "Canopy LP 75 Pro review", "quote": "The default RGB is retina-searing.", "confidence": "low" }
+                    ]
+                },
+                {
+                    "input": "Lumen Slim 75 Pro",
+                    "status": "failed",
+                    "error": "The research ran out of budget before it could confirm the price: the maker's page lists no price yet."
+                }
+            ]
+        },
+        {
+            "name": "Venues for a 60-person team offsite",
+            "brief": "Venues within two hours of Lisbon for a three-day offsite of 60 people: capacity, the day rate for the main room, whether AV is included, and how far it is from the airport.",
+            "fields": [
+                { "name": "capacity", "type": "number", "description": "Most people in the main room, seated" },
+                { "name": "day_rate_eur", "type": "number", "description": "Day rate for the main room in euros" },
+                { "name": "av_included", "type": "boolean", "description": "Projector, screen and microphones included" },
+                { "name": "airport_km", "type": "number", "description": "Driving distance from Lisbon airport" }
+            ],
+            "items": [
+                {
+                    "input": "Quinta do Vale Claro",
+                    "status": "done",
+                    "summary": "A converted wine estate with a 90-seat hall, €2,400 a day with AV included, 48 km from the airport. Rooms on site for 40.",
+                    "answers": { "capacity": 90, "day_rate_eur": 2400, "av_included": true, "airport_km": 48 },
+                    "cost_usd": 0.34,
+                    "findings": [
+                        { "claim": "The main hall seats 90 and the day rate is €2,400 including AV.", "source_url": "https://valeclaro.example/events", "source_title": "Events | Quinta do Vale Claro", "quote": "Our hall seats 90 · from €2,400 per day, AV included", "confidence": "high" },
+                        { "claim": "The estate has 40 guest rooms.", "source_url": "https://valeclaro.example/stay", "source_title": "Stay | Quinta do Vale Claro", "quote": "40 rooms across the main house and cottages", "confidence": "high" }
+                    ]
+                },
+                {
+                    "input": "Casa Atlântica Retreats",
+                    "status": "done",
+                    "summary": "A seaside retreat centre with a 70-seat room at €1,800 a day; AV costs extra. 35 km from the airport.",
+                    "answers": { "capacity": 70, "day_rate_eur": 1800, "av_included": false, "airport_km": 35 },
+                    "cost_usd": 0.29,
+                    "findings": [
+                        { "claim": "The main room seats 70 at €1,800 per day.", "source_url": "https://casaatlantica.example/groups", "source_title": "Groups | Casa Atlântica", "quote": "Up to 70 seated · €1,800/day", "confidence": "high" },
+                        { "claim": "AV equipment is charged separately.", "source_url": "https://casaatlantica.example/faq", "source_title": "FAQ | Casa Atlântica", "quote": "Projector and sound can be added for €250 per day.", "confidence": "high" }
+                    ]
+                },
+                {
+                    "input": "Herdade das Oliveiras",
+                    "status": "done",
+                    "summary": "An olive farm with a barn that seats 120, €3,100 a day with AV, 95 km from the airport. Most space of the group; the longest drive.",
+                    "answers": { "capacity": 120, "day_rate_eur": 3100, "av_included": true, "airport_km": 95 },
+                    "cost_usd": 0.37,
+                    "findings": [
+                        { "claim": "The barn seats 120; the day rate is €3,100 with AV.", "source_url": "https://oliveiras.example/meetings", "source_title": "Meetings | Herdade das Oliveiras", "quote": "120 seated in the restored barn · €3,100 per day, AV included", "confidence": "high" },
+                        { "claim": "It's about 95 km by road from Lisbon airport.", "source_url": "https://oliveiras.example/getting-here", "source_title": "Getting here | Herdade das Oliveiras", "quote": "About an hour and ten minutes (95 km) from Lisbon airport.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Palácio Verde Conference House",
+                    "status": "done",
+                    "summary": "A restored palace in Sintra with a 60-seat ballroom, €2,900 a day with AV, 30 km from the airport. Exactly 60 seats: no room to grow.",
+                    "answers": { "capacity": 60, "day_rate_eur": 2900, "av_included": true, "airport_km": 30 },
+                    "cost_usd": 0.31,
+                    "findings": [
+                        { "claim": "The ballroom seats 60 at €2,900 per day including AV.", "source_url": "https://palacioverde.example/venue", "source_title": "The venue | Palácio Verde", "quote": "Ballroom: 60 seated, €2,900/day, full AV", "confidence": "high" },
+                        { "claim": "It is in Sintra, about 30 km from the airport.", "source_url": "https://palacioverde.example/location", "source_title": "Location | Palácio Verde", "quote": "30 minutes from Lisbon airport", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Monte Sereno Eco Lodge",
+                    "status": "done",
+                    "summary": "An eco lodge with a 50-seat yurt, €1,200 a day, no AV, 110 km from the airport. Too small for 60 seated.",
+                    "answers": { "capacity": 50, "day_rate_eur": 1200, "av_included": false, "airport_km": 110 },
+                    "cost_usd": 0.26,
+                    "findings": [
+                        { "claim": "The meeting yurt seats 50.", "source_url": "https://montesereno.example/groups", "source_title": "Groups | Monte Sereno", "quote": "Our yurt fits 50 seated or 70 standing.", "confidence": "high" },
+                        { "claim": "There's no AV equipment on site.", "source_url": "https://montesereno.example/faq", "source_title": "FAQ | Monte Sereno", "quote": "We're off-grid: bring your own projector.", "confidence": "medium" }
+                    ]
+                },
+                {
+                    "input": "Hotel Ribeira Nova",
+                    "status": "done",
+                    "summary": "A city-centre hotel with an 80-seat conference room at €2,000 a day with AV, 9 km from the airport. Easiest to reach; least of a getaway.",
+                    "answers": { "capacity": 80, "day_rate_eur": 2000, "av_included": true, "airport_km": 9 },
+                    "cost_usd": 0.28,
+                    "findings": [
+                        { "claim": "The conference room seats 80; the day rate is €2,000 with AV.", "source_url": "https://ribeiranova.example/meetings", "source_title": "Meetings | Hotel Ribeira Nova", "quote": "Tejo room: 80 theatre-style · €2,000/day incl. AV", "confidence": "high" }
+                    ]
+                },
+                {
+                    "input": "Convento da Serra",
+                    "status": "failed",
+                    "error": "The research didn't finish: the venue's site was down, and no other source gave its capacity or rates."
+                },
+                {
+                    "input": "Quinta da Luz Nascente",
+                    "status": "researching"
+                },
+                {
+                    "input": "Farol Meeting Rooms",
+                    "status": "new"
+                },
+                {
+                    "input": "Aldeia do Rio Workspace",
+                    "status": "new"
+                }
+            ]
+        }
+    ]
+}
