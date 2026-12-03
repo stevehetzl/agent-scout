@@ -3,9 +3,18 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
-import { AddItemsForm, InvokeDBPanel, ResearchButton, WebhookPanel } from '../../forms';
+import {
+    AddItemsForm,
+    EditList,
+    InvokeDBPanel,
+    ResearchButton,
+    RetryFailedButton,
+    RetryItemButton,
+    WebhookPanel
+} from '../../forms';
 import { Empty, Loading, StatusCounts, StatusPill } from '../../ui';
 import { get_items, get_list, type Item } from '@/lib/data';
+import { field_lines } from '@/lib/fields';
 import { invokedb_webhook_url, mapping_lines } from '@/lib/invokedb-source';
 import { count_by_status } from '@/lib/lists';
 import { console_session_url } from '@/lib/research-session';
@@ -34,6 +43,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     if (!list) notFound();
     const items = await get_items(list);
     const waiting = items.filter(item => item.status === 'new').length;
+    const failed = items.filter(item => item.status === 'failed').length;
     const origin = request_origin(await headers());
     return (
         <>
@@ -47,22 +57,28 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
             </div>
 
             <section className="card" aria-labelledby="brief-heading">
-                <h2 id="brief-heading">What to find out</h2>
-                <p className="brief-text">{list.brief}</p>
-                {list.fields.length > 0 && (
-                    <>
-                        <h3 className="section-label">Fields</h3>
-                        <ul className="chips">
-                            {list.fields.map(f => (
-                                <li key={f.name} className="chip" title={f.description || undefined}>
-                                    <strong>{f.name}</strong>
-                                    <span className="faint">{f.type}</span>
-                                    {f.description && <span className="muted">{f.description}</span>}
-                                </li>
-                            ))}
-                        </ul>
-                    </>
-                )}
+                <EditList
+                    list_id={list.id}
+                    name={list.name}
+                    brief={list.brief}
+                    fields={field_lines(list.fields)}
+                >
+                    <p className="brief-text">{list.brief}</p>
+                    {list.fields.length > 0 && (
+                        <>
+                            <h3 className="section-label">Fields</h3>
+                            <ul className="chips">
+                                {list.fields.map(f => (
+                                    <li key={f.name} className="chip" title={f.description || undefined}>
+                                        <strong>{f.name}</strong>
+                                        <span className="faint">{f.type}</span>
+                                        {f.description && <span className="muted">{f.description}</span>}
+                                    </li>
+                                ))}
+                            </ul>
+                        </>
+                    )}
+                </EditList>
             </section>
 
             <section className="section" aria-labelledby="items-heading">
@@ -79,6 +95,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                 ) : (
                     waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />
                 )}
+                {failed > 0 && <RetryFailedButton list_id={list.id} failed={failed} />}
                 {items.length === 0 ? (
                     <Empty title="No items yet">
                         Add some below, one per line, or send them to the list&apos;s webhook URL.
@@ -147,6 +164,7 @@ function ItemRows({ items }: { items: Item[] }) {
                     </Link>
                     <span>
                         <StatusPill status={item.status} />
+                        {item.status === 'failed' && <RetryItemButton item_id={item.id} />}
                     </span>
                     {item.status === 'failed' ? (
                         <span className="row-summary is-error">

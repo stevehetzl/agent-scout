@@ -1,13 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { useActionState, useState, type ReactNode } from 'react';
 import {
     add_items_action,
     create_list_action,
     create_runner_token_action,
+    update_list_action,
     disconnect_invokedb_action,
     research_action,
+    retry_failed_action,
+    retry_item_action,
     revoke_runner_token_action,
     save_invokedb_source_action,
     rotate_webhook_token_action,
@@ -38,16 +41,10 @@ function Feedback({ state }: { state: FormState }) {
     ) : null;
 }
 
-/**
- * The form that makes a list. `can_manage` is whether the user may have the app's key research it
- * (DOCKET_MANAGED_LOGINS); only then is there a choice. Everyone else's lists are researched by
- * their own runner, and the server checks that too.
- */
-export function NewListForm({ can_manage }: { can_manage: boolean }) {
-    const [state, action, pending] = useActionState(create_list_action, initial);
-    const runner = state.values?.runner || 'managed';
+/** The name, brief and fields boxes, for making a list and for editing one. */
+function ListInputs({ values }: { values?: Record<string, string> }) {
     return (
-        <form action={action} className="form">
+        <>
             <label className="field">
                 Name
                 <input
@@ -55,7 +52,7 @@ export function NewListForm({ can_manage }: { can_manage: boolean }) {
                     required
                     maxLength={MAX_NAME}
                     placeholder="Seed-stage fintechs"
-                    defaultValue={state.values?.name}
+                    defaultValue={values?.name}
                 />
             </label>
             <label className="field">
@@ -66,7 +63,7 @@ export function NewListForm({ can_manage }: { can_manage: boolean }) {
                     rows={4}
                     maxLength={MAX_BRIEF}
                     placeholder="What they do, size, funding, tech stack, recent news"
-                    defaultValue={state.values?.brief}
+                    defaultValue={values?.brief}
                 />
             </label>
             <label className="field">
@@ -78,10 +75,25 @@ export function NewListForm({ can_manage }: { can_manage: boolean }) {
                     name="fields"
                     rows={3}
                     placeholder={'employees | number | Head count\nwebsite | url'}
-                    defaultValue={state.values?.fields}
+                    defaultValue={values?.fields}
                 />
                 <span className="hint">Types: {FIELD_TYPES.join(', ')} (text if left out).</span>
             </label>
+        </>
+    );
+}
+
+/**
+ * The form that makes a list. `can_manage` is whether the user may have the app's key research it
+ * (DOCKET_MANAGED_LOGINS); only then is there a choice. Everyone else's lists are researched by
+ * their own runner, and the server checks that too.
+ */
+export function NewListForm({ can_manage }: { can_manage: boolean }) {
+    const [state, action, pending] = useActionState(create_list_action, initial);
+    const runner = state.values?.runner || 'managed';
+    return (
+        <form action={action} className="form">
+            <ListInputs values={state.values} />
             {can_manage ? (
                 <fieldset className="field choice">
                     <legend>Who researches it</legend>
@@ -159,6 +171,60 @@ export function RevokeTokenButton({ token_id, name }: { token_id: string; name: 
                 {pending ? 'Revoking…' : 'Revoke'}
             </button>
         </form>
+    );
+}
+
+/**
+ * The list's brief card: `children` (the brief and fields, read-only) with an Edit button that
+ * swaps them for a form like NewListForm, filled in with the list's name, brief and fields.
+ */
+export function EditList({
+    list_id,
+    name,
+    brief,
+    fields,
+    children
+}: {
+    list_id: string;
+    name: string;
+    brief: string;
+    /** The fields as `name | type | description` lines. */
+    fields: string;
+    children: ReactNode;
+}) {
+    const [editing, set_editing] = useState(false);
+    const [state, action, pending] = useActionState(update_list_action.bind(null, list_id), initial);
+    return (
+        <>
+            <div className="section-head">
+                <h2 id="brief-heading">{editing ? 'Edit the list' : 'What to find out'}</h2>
+                {!editing && (
+                    <button type="button" className="btn-small" onClick={() => set_editing(true)}>
+                        Edit
+                    </button>
+                )}
+            </div>
+            {editing ? (
+                <form action={action} className="form">
+                    <p className="muted small">
+                        Changes apply to items researched from now on. Items already done keep their
+                        findings, and answers to a field you take away stay saved.
+                    </p>
+                    <ListInputs values={state.values ?? { name, brief, fields }} />
+                    <Feedback state={state} />
+                    <div className="form-buttons">
+                        <button className="btn-primary" disabled={pending}>
+                            {pending ? 'Saving…' : 'Save'}
+                        </button>
+                        <button type="button" disabled={pending} onClick={() => set_editing(false)}>
+                            {state.message ? 'Close' : 'Cancel'}
+                        </button>
+                    </div>
+                </form>
+            ) : (
+                children
+            )}
+        </>
     );
 }
 
@@ -417,6 +483,40 @@ export function AddItemsForm({ list_id }: { list_id: string }) {
             <button className="btn-primary" disabled={pending}>
                 {pending ? 'Adding…' : 'Add items'}
             </button>
+        </form>
+    );
+}
+
+/** Retry on one failed item, on its row of the list and on its own page. */
+export function RetryItemButton({ item_id }: { item_id: string }) {
+    const [state, action, pending] = useActionState(retry_item_action.bind(null, item_id), initial);
+    return (
+        <form action={action} className="retry">
+            <button className="btn-small" disabled={pending}>
+                {pending ? 'Retrying…' : 'Retry'}
+            </button>
+            <Feedback state={state} />
+        </form>
+    );
+}
+
+/** Retry failed on a list with failed items: at most MAX_STARTS_PER_REQUEST at a time. */
+export function RetryFailedButton({ list_id, failed }: { list_id: string; failed: number }) {
+    const [state, action, pending] = useActionState(retry_failed_action.bind(null, list_id), initial);
+    return (
+        <form action={action} className="research">
+            <div className="research-bar">
+                <p className="small">
+                    <strong>
+                        {failed} item{failed === 1 ? '' : 's'} failed.
+                    </strong>{' '}
+                    <span className="muted">Retry starts at most {MAX_STARTS_PER_REQUEST} at a time.</span>
+                </p>
+                <button disabled={pending}>
+                    {pending ? 'Retrying…' : 'Retry failed'}
+                </button>
+            </div>
+            <Feedback state={state} />
         </form>
     );
 }

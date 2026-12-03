@@ -15,10 +15,13 @@ import {
     type List,
     type SourceSettings
 } from '@/lib/data';
+import { field_lines } from '@/lib/fields';
 import { InvokeDB, InvokeDBError } from '@/lib/invokedb';
+import { edit_list, type EditListResult } from '@/lib/list-edit';
 import { validate_source_form } from '@/lib/invokedb-source';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
 import { start_next_batch } from '@/lib/research';
+import { retry_failed_items, retry_item, type RetryResult } from '@/lib/retry';
 import {
     chosen_runner,
     hash_runner_token,
@@ -91,6 +94,35 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
             runner.value === 'local'
                 ? `Made the list "${checked.value.name}". Your runner researches its items.`
                 : `Made the list "${checked.value.name}".`
+    };
+}
+
+/**
+ * Changes a list's name, brief and fields, with the same checks as making one. Only its owner can:
+ * another user's list reads as missing. Items researched from now on use the new brief and fields;
+ * those already done keep their findings, and answers to a field taken away stay saved.
+ */
+export async function update_list_action(
+    list_id: string,
+    _prev: FormState,
+    form: FormData
+): Promise<FormState> {
+    const user = await require_user();
+    const values = { name: text(form, 'name'), brief: text(form, 'brief'), fields: text(form, 'fields') };
+    let result: EditListResult;
+    try {
+        result = await edit_list(list_id, user.id, values);
+    } catch (e) {
+        // An update writes the same values again when tried twice, so trying again is safe
+        log_failure('update list', e);
+        return { errors: [SAVE_FAILED], values };
+    }
+    if (!result.ok) return { errors: result.errors, values };
+    refresh();
+    return {
+        errors: [],
+        message: 'Saved. Items researched from now on use these.',
+        values: { ...result.value, fields: field_lines(result.value.fields) }
     };
 }
 
@@ -197,6 +229,49 @@ export async function research_action(list_id: string): Promise<FormState> {
     const message = await research_next(list);
     refresh();
     return { errors: [], message: message || 'No new items to research.' };
+}
+
+/** What a retry did, in a sentence or two. */
+function retry_message(result: Extract<RetryResult, { ok: true }>): string {
+    const { reset, started, waiting, capped } = result;
+    if (reset === 0) return 'No failed items to retry.';
+    const parts = [`Set ${reset} failed item${reset === 1 ? '' : 's'} back to new.`];
+    if (started > 0) parts.push(`Started researching ${started} item${started === 1 ? '' : 's'}.`);
+    if (capped) {
+        parts.push(
+            "This month's research budget is used up, so the rest wait. They can start next " +
+                'month, or once running research finishes under budget.'
+        );
+    } else if (waiting > 0) {
+        parts.push('Some items still wait: press Research to start them.');
+    }
+    return parts.join(' ');
+}
+
+async function retry(what: string, run: () => Promise<RetryResult>): Promise<FormState> {
+    let result: RetryResult;
+    try {
+        result = await run();
+    } catch (e) {
+        log_failure(what, e);
+        refresh();
+        return { errors: ['The retry could not be started. Try again in a moment.'] };
+    }
+    if (!result.ok) return { errors: [result.error] };
+    refresh();
+    return { errors: [], message: retry_message(result) };
+}
+
+/** The Retry button on a failed item: back to `new`, then the list's next batch starts. */
+export async function retry_item_action(item_id: string): Promise<FormState> {
+    const user = await require_user();
+    return retry('retry item', () => retry_item(item_id, user.id));
+}
+
+/** The Retry failed button: the list's failed items (at most 10) back to `new`, then research. */
+export async function retry_failed_action(list_id: string): Promise<FormState> {
+    const user = await require_user();
+    return retry('retry failed items', () => retry_failed_items(list_id, user.id));
 }
 
 /** Gives the list a new webhook token (or its first one): the old URL stops working at once. */

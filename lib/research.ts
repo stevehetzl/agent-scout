@@ -13,6 +13,7 @@ import {
 } from './data.ts';
 import { db, type InvokeDB } from './invokedb.ts';
 import {
+    add_costs,
     budget_usd,
     build_research_message,
     MAX_STARTS_PER_REQUEST,
@@ -273,7 +274,9 @@ export async function save_outcome(
     // Only the database: a runner's result never makes an Anthropic client
     const store = given.db ?? db();
     const { item } = found;
-    const cost = outcome.cost_usd === null ? {} : { cost_usd: outcome.cost_usd };
+    // A retried item keeps the cost of its failed attempts (lib/retry.ts): this session's is added
+    const cost =
+        outcome.cost_usd === null ? {} : { cost_usd: add_costs(item.cost_usd, outcome.cost_usd) };
     if (outcome.kind === 'failed') {
         await update_item(item, { status: 'failed', session_id, error: outcome.reason, ...cost }, store);
         await continue_watched_list(found.list, { ...given, db: store });

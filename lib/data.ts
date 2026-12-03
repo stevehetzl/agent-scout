@@ -238,8 +238,22 @@ export async function create_list(
 }
 
 /** The status a list's new items get: `queued` for its owner's runner, else `new`. */
-function first_status(list: Partial<Pick<List, 'runner'>>): ItemStatus {
+export function first_status(list: Partial<Pick<List, 'runner'>>): ItemStatus {
     return list.runner === 'local' ? 'queued' : 'new';
+}
+
+/**
+ * Changes a list's name, brief and fields (the list from get_list). Items already researched keep
+ * their answers, including those of a field taken away: nothing but the list row is written.
+ */
+export async function update_list(
+    list: Pick<List, 'id'>,
+    input: ListInput,
+    client: InvokeDB = db()
+): Promise<void> {
+    await client.update(TABLE.lists, [
+        { _id: list.id, name: input.name, brief: input.brief, fields: JSON.stringify(input.fields) }
+    ]);
 }
 
 /** A list's items (the list from get_list), newest first. */
