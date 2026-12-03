@@ -60,11 +60,22 @@ export function build_research_message(
  * amount of at least a cent throws, so no session starts with a budget nobody meant.
  */
 export function session_budget(value: string | undefined) {
+    return dollar_budget(value, DEFAULT_ITEM_BUDGET_USD, 'DOCKET_ITEM_BUDGET_USD');
+}
+
+export const DEFAULT_DISCOVERY_BUDGET_USD = 1;
+
+/** A discovery session's budget (lib/discovery.ts), from DOCKET_DISCOVERY_BUDGET_USD, as session_budget. */
+export function discovery_budget(value: string | undefined) {
+    return dollar_budget(value, DEFAULT_DISCOVERY_BUDGET_USD, 'DOCKET_DISCOVERY_BUDGET_USD');
+}
+
+function dollar_budget(value: string | undefined, default_usd: number, variable: string) {
     const text = value?.trim() ?? '';
-    const dollars = text === '' ? DEFAULT_ITEM_BUDGET_USD : Number(text);
+    const dollars = text === '' ? default_usd : Number(text);
     const cents = Math.round(dollars * 100);
     if (!Number.isFinite(dollars) || cents < 1) {
-        throw new Error('DOCKET_ITEM_BUDGET_USD must be an amount in dollars of at least 0.01');
+        throw new Error(`${variable} must be an amount in dollars of at least 0.01`);
     }
     return { type: 'limit' as const, max_list_cost: { amount: String(cents), currency: 'USD' as const } };
 }
@@ -90,19 +101,35 @@ export function monthly_cap_usd(value: string | undefined): number {
     return dollars;
 }
 
-/** The bits of an item the monthly spend is worked out from. */
-export type SpendRow = { status: string; cost_usd: number | null; updated_at: string };
+/**
+ * The bits of an item (or of a discovery, `kind: 'discovery'`) the monthly spend is worked out
+ * from. A discovery's `updated_at` is when it finished.
+ */
+export type SpendRow = {
+    status: string;
+    cost_usd: number | null;
+    updated_at: string;
+    kind?: 'item' | 'discovery';
+};
 
 /**
  * What research has spent this calendar month (UTC), counting what it may still spend: the cost of
- * every item that finished this month, plus a full session budget for every item still
- * `researching` (its session may spend up to that before the webhook reports its cost).
+ * every item and discovery that finished this month, plus a full session budget for every item
+ * still `researching` and every discovery still `finding` (its session may spend up to that before
+ * the webhook reports its cost).
  */
-export function month_spend_usd(rows: SpendRow[], item_budget_usd: number, now: Date): number {
+export function month_spend_usd(
+    rows: SpendRow[],
+    item_budget_usd: number,
+    now: Date,
+    discovery_budget_usd: number = item_budget_usd
+): number {
     const month = now.toISOString().slice(0, 7); // YYYY-MM
     let spent = 0;
     for (const row of rows) {
-        if (row.status === 'researching') spent += item_budget_usd;
+        const discovery = row.kind === 'discovery';
+        if (!discovery && row.status === 'researching') spent += item_budget_usd;
+        else if (discovery && row.status === 'finding') spent += discovery_budget_usd;
         else if (row.cost_usd !== null && row.updated_at.slice(0, 7) === month) spent += row.cost_usd;
     }
     return spent;
@@ -141,10 +168,25 @@ export type SessionEvent = {
 /** The events the outcome depends on, for `events.list(..., { types })`. */
 export const OUTCOME_EVENT_TYPES = ['agent.message', 'session.status_idle', 'session.error'] as const;
 
-export type Outcome =
-    | { kind: 'done'; result: ResearchResult; cost_usd: number | null }
+export type Outcome<T = ResearchResult> =
+    | { kind: 'done'; result: T; cost_usd: number | null }
     | { kind: 'failed'; reason: string; cost_usd: number | null }
     | { kind: 'pending' };
+
+/** How a kind of session reads its result, and the words its failures are told in. */
+export type OutcomeReader<T> = {
+    parse: (text: string) => { ok: true; value: T } | { ok: false; error: string };
+    /** "research" or "search": "The research hit its budget…". */
+    noun: string;
+    /** What the model declined: "to research this item". */
+    declined: string;
+};
+
+const RESEARCH_READER: OutcomeReader<ResearchResult> = {
+    parse: parseResearchResult,
+    noun: 'research',
+    declined: 'to research this item'
+};
 
 /** The session's list cost in dollars, if it reports one in USD. */
 export function session_cost_usd(session: SessionInfo): number | null {
@@ -173,34 +215,44 @@ function last<T>(items: T[], ok: (item: T) => boolean): T | undefined {
  * a terminated session failed and any other is still going (`pending`).
  */
 export function session_outcome(session: SessionInfo, events: SessionEvent[]): Outcome {
+    return read_outcome(session, events, RESEARCH_READER);
+}
+
+/** session_outcome for any kind of session: `reader` parses its result and words its failures. */
+export function read_outcome<T>(
+    session: SessionInfo,
+    events: SessionEvent[],
+    reader: OutcomeReader<T>
+): Outcome<T> {
     const cost_usd = session_cost_usd(session);
-    const failed = (reason: string): Outcome => ({ kind: 'failed', reason, cost_usd });
+    const failed = (reason: string): Outcome<T> => ({ kind: 'failed', reason, cost_usd });
     const last_error = last(events, e => e.type === 'session.error')?.error?.message;
     const with_error = (reason: string) => (last_error ? `${reason}: ${last_error}` : reason);
+    const { noun } = reader;
 
     const idle = last(events, e => e.type === 'session.status_idle');
     if (!idle) {
         return session.status === 'terminated'
-            ? failed(with_error('The research session ended without a result'))
+            ? failed(with_error(`The ${noun} session ended without a result`))
             : { kind: 'pending' };
     }
     switch (idle.stop_reason?.type) {
         case 'end_turn': {
             const message = last(events, e => e.type === 'agent.message' && message_text(e).trim() !== '');
             if (!message) return failed('The agent finished without a message');
-            const parsed = parseResearchResult(message_text(message));
+            const parsed = reader.parse(message_text(message));
             if (!parsed.ok) return failed(`The agent's result could not be read (${parsed.error})`);
             return { kind: 'done', result: parsed.value, cost_usd };
         }
         case 'budget_reached':
-            return failed('The research hit its budget before it finished');
+            return failed(`The ${noun} hit its budget before it finished`);
         case 'retries_exhausted':
-            return failed(with_error('The research session stopped after repeated errors'));
+            return failed(with_error(`The ${noun} session stopped after repeated errors`));
         case 'refusal':
-            return failed('The model declined to research this item');
+            return failed(`The model declined ${reader.declined}`);
         case 'requires_action':
-            return failed('The research session stopped to wait for an action it should never need');
+            return failed(`The ${noun} session stopped to wait for an action it should never need`);
         default:
-            return failed(`The research session stopped (${idle.stop_reason?.type ?? 'no reason given'})`);
+            return failed(`The ${noun} session stopped (${idle.stop_reason?.type ?? 'no reason given'})`);
     }
 }

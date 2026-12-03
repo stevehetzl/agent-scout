@@ -357,9 +357,10 @@ test('items, new items and findings follow the checked list or item', async () =
 
 test('create_list saves the owner', async () => {
     const db = two_users();
-    await create_list({ name: 'New', brief: 'b', fields: [] }, 'alice', db);
+    const id = await create_list({ name: 'New', brief: 'b', fields: [] }, 'alice', db);
     const saved = db.tables.docket_lists.find(l => l.name === 'New');
     assert.equal(saved?.user_id, 'alice');
+    assert.equal(id, saved?._id, 'the new list is found again by its token');
     // Every new list gets its own webhook token
     assert.match(String(saved?.webhook_token), /^[A-Za-z0-9_-]{43}$/);
     assert.deepEqual(

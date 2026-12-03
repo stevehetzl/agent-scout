@@ -1,84 +1,34 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import Anthropic from '@anthropic-ai/sdk';
+import { month_spend, resolve_deps as deps, why, type ResearchDeps } from './agent-client.ts';
 import {
     get_item_for_research,
     get_new_items,
-    get_spend_rows,
     replace_findings,
     update_item,
     type Item,
     type List
 } from './data.ts';
-import { db, type InvokeDB } from './invokedb.ts';
+import { handle_discovery_session } from './discovery.ts';
+import type { InvokeDB } from './invokedb.ts';
 import {
-    budget_usd,
     build_research_message,
     MAX_STARTS_PER_REQUEST,
-    month_spend_usd,
-    monthly_cap_usd,
     OUTCOME_EVENT_TYPES,
     session_budget,
     starts_within_cap,
     session_outcome,
-    type SessionEvent,
-    type SessionInfo
+    type SessionEvent
 } from './research-session.ts';
-import { write_back, type WriteBackDeps } from './write-back.ts';
+import { write_back } from './write-back.ts';
+
+export type { ResearchClient, ResearchDeps } from './agent-client.ts';
 
 // Researching items on Claude Managed Agents. start_research starts one session per item and
 // returns at once; Anthropic's webhook (app/api/anthropic/webhook) calls handle_webhook when a
 // session goes idle, and the app (never the agent) saves what it found. No request waits on
-// research. The Anthropic client and the database are injectable so tests make no live calls.
-
-/** The parts of the Anthropic client research uses. */
-export interface ResearchClient {
-    beta: {
-        sessions: {
-            create(params: Anthropic.Beta.Sessions.SessionCreateParams): PromiseLike<{ id: string }>;
-            retrieve(id: string): PromiseLike<SessionInfo>;
-            events: {
-                list(
-                    id: string,
-                    params: { types: (typeof OUTCOME_EVENT_TYPES)[number][]; order: 'asc' }
-                ): AsyncIterable<SessionEvent>;
-            };
-        };
-        webhooks: {
-            unwrap(body: string, options: { headers: Record<string, string>; key?: string }): unknown;
-        };
-    };
-}
-
-export type ResearchDeps = {
-    client?: ResearchClient;
-    db?: InvokeDB;
-    /** Defaults to process.env. */
-    env?: Record<string, string | undefined>;
-    /** How answers are written back to a watched InvokeDB table (lib/write-back.ts). */
-    write_back?: Omit<WriteBackDeps, 'db'>;
-};
-
-let shared: Anthropic | undefined;
-
-/** The app's Anthropic client, made on first use (so the build never needs the key). */
-function anthropic(): ResearchClient {
-    shared ??= new Anthropic();
-    return shared;
-}
-
-function deps(given: ResearchDeps) {
-    return {
-        client: given.client ?? anthropic(),
-        db: given.db ?? db(),
-        env: given.env ?? process.env
-    };
-}
-
-function why(e: unknown): string {
-    // Anthropic and InvokeDB errors never contain a key
-    return e instanceof Error ? e.message : String(e);
-}
+// research. The same webhook reports the finder's sessions, which lib/discovery.ts handles. The
+// Anthropic client and the database are injectable so tests make no live calls.
 
 /**
  * What an item's session_id holds between being claimed and its session being made. The webhook
@@ -170,11 +120,9 @@ export async function start_next_batch(
     given: ResearchDeps = {}
 ): Promise<{ started: number; waiting: number; capped: boolean }> {
     const d = deps(given);
-    const per_item = budget_usd(session_budget(d.env.DOCKET_ITEM_BUDGET_USD));
-    const cap = monthly_cap_usd(d.env.DOCKET_MONTHLY_CAP_USD);
     const batch = await get_new_items(list, MAX_STARTS_PER_REQUEST + 1, d.db);
     const wanted = Math.min(batch.length, MAX_STARTS_PER_REQUEST);
-    const spent = month_spend_usd(await get_spend_rows(d.db), per_item, new Date());
+    const { spent, cap, per_item } = await month_spend(d);
     const allowed = starts_within_cap(spent, cap, per_item, wanted);
     const capped = allowed < wanted;
     if (capped) {
@@ -217,7 +165,8 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
 
     const session = await client.beta.sessions.retrieve(data.id);
     const item_id = session.metadata?.item_id;
-    if (!item_id) return 'ignored'; // not one of the app's research sessions
+    // Not one of the app's research sessions: a discovery's, or nothing the app knows
+    if (!item_id) return handle_discovery_session(session, { client, db });
     const found = await get_item_for_research(item_id, db);
     if (!found) return 'ignored';
     const { item } = found;

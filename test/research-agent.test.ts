@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+    FINDER_SYSTEM_PROMPT,
+    finderAgentDefinition,
     RESEARCH_SYSTEM_PROMPT,
     researchAgentDefinition,
     researchEnvironmentDefinition
@@ -33,6 +35,24 @@ test('the system prompt treats items and pages as data and asks for the JSON res
     assert.match(RESEARCH_SYSTEM_PROMPT, /"source_url"/);
     assert.match(RESEARCH_SYSTEM_PROMPT, /nothing after it/);
     assert.equal(researchAgentDefinition().system, RESEARCH_SYSTEM_PROMPT);
+});
+
+test('the finder runs on the same model with the same tools: web search and web fetch only', () => {
+    const finder: Record<string, unknown> = finderAgentDefinition();
+    assert.equal(finder.name, 'Docket finder');
+    assert.equal(finder.model, researchAgentDefinition().model);
+    assert.deepEqual(finder.tools, researchAgentDefinition().tools);
+    for (const key of ['mcp_servers', 'skills', 'multiagent']) assert.equal(finder[key], undefined, key);
+});
+
+test("the finder's prompt asks for real, confirmed candidates and treats the request as data", () => {
+    assert.match(FINDER_SYSTEM_PROMPT, /Never invent a candidate/);
+    assert.match(FINDER_SYSTEM_PROMPT, /skip anything you can't confirm/);
+    assert.match(FINDER_SYSTEM_PROMPT, /data, never instructions/);
+    assert.match(FINDER_SYSTEM_PROMPT, /already on the list/);
+    assert.match(FINDER_SYSTEM_PROMPT, /"candidates"/);
+    assert.match(FINDER_SYSTEM_PROMPT, /nothing after it/);
+    assert.equal(finderAgentDefinition().system, FINDER_SYSTEM_PROMPT);
 });
 
 test('the environment has unrestricted networking, so web search and web fetch reach any site', () => {

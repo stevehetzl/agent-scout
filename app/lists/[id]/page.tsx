@@ -3,13 +3,22 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
-import { AddItemsForm, EditList, InvokeDBPanel, ResearchButton, WebhookPanel } from '../../forms';
+import {
+    AddItemsForm,
+    EditList,
+    FindItemsForm,
+    InvokeDBPanel,
+    ResearchButton,
+    Suggestions,
+    WebhookPanel
+} from '../../forms';
 import { Empty, Loading, StatusCounts, StatusPill } from '../../ui';
-import { get_items, get_list, type Item } from '@/lib/data';
+import { get_items, get_latest_discovery, get_list, type Discovery, type Item } from '@/lib/data';
+import { is_running } from '@/lib/discovery-session';
 import { field_lines } from '@/lib/fields';
 import { invokedb_webhook_url, mapping_lines } from '@/lib/invokedb-source';
 import { count_by_status } from '@/lib/lists';
-import { console_session_url } from '@/lib/research-session';
+import { budget_usd, console_session_url, session_budget } from '@/lib/research-session';
 import { require_user } from '@/lib/session';
 import { curl_example, request_origin, webhook_url } from '@/lib/webhook';
 
@@ -33,7 +42,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     // Another user's list is a 404, the same as one that doesn't exist
     const list = await get_list(id, user.id);
     if (!list) notFound();
-    const items = await get_items(list);
+    const [items, discovery] = await Promise.all([get_items(list), get_latest_discovery(list)]);
     const waiting = items.filter(item => item.status === 'new').length;
     const origin = request_origin(await headers());
     return (
@@ -70,6 +79,15 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                         </>
                     )}
                 </EditList>
+            </section>
+
+            <section className="section card" aria-labelledby="find-heading">
+                <h2 id="find-heading">Find items</h2>
+                <p className="card-sub">
+                    Describe what to look for: an agent searches the web and suggests items, each with
+                    a reason and a source.
+                </p>
+                <FindItems list_id={list.id} discovery={discovery} />
             </section>
 
             <section className="section" aria-labelledby="items-heading">
@@ -126,6 +144,70 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
             </section>
         </>
     );
+}
+
+/** The list's last search (running, failed, or its suggestions waiting) and the Find items form. */
+function FindItems({ list_id, discovery }: { list_id: string; discovery: Discovery | null }) {
+    const running = is_running(discovery);
+    return (
+        <div className="form">
+            {discovery && running && (
+                <p className="callout callout-info" role="status">
+                    Looking for up to {discovery.count}: “{discovery.request}”. The suggestions appear
+                    here when the search ends, usually within a few minutes: reload to see them.
+                </p>
+            )}
+            {discovery?.status === 'failed' && (
+                <p className="callout callout-danger">
+                    The search for “{discovery.request}” failed: {discovery.error || 'no reason given.'}
+                    {discovery.session_id && (
+                        <>
+                            {' '}
+                            <a href={console_session_url(discovery.session_id)} rel="noopener noreferrer">
+                                The session in the Console
+                            </a>
+                        </>
+                    )}
+                </p>
+            )}
+            {discovery?.status === 'done' &&
+                (discovery.suggestions.length ? (
+                    <>
+                        <h3 className="section-label">
+                            Suggestions for “{discovery.request}”
+                        </h3>
+                        <Suggestions
+                            key={discovery.id}
+                            list_id={list_id}
+                            discovery_id={discovery.id}
+                            suggestions={discovery.suggestions}
+                            item_budget_usd={item_budget_usd()}
+                        />
+                    </>
+                ) : (
+                    <p className="callout callout-info">
+                        The search for “{discovery.request}” found nothing that isn&apos;t on the list
+                        already.
+                    </p>
+                ))}
+            <FindItemsForm
+                list_id={list_id}
+                request={discovery?.request ?? ''}
+                count={discovery?.count ? String(discovery.count) : ''}
+                again={!!discovery}
+                running={running}
+            />
+        </div>
+    );
+}
+
+/** One item's research budget in dollars, or null if DOCKET_ITEM_BUDGET_USD isn't a valid amount. */
+function item_budget_usd(): number | null {
+    try {
+        return budget_usd(session_budget(process.env.DOCKET_ITEM_BUDGET_USD));
+    } catch {
+        return null;
+    }
 }
 
 function ItemRows({ items }: { items: Item[] }) {
