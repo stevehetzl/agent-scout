@@ -402,16 +402,18 @@ main {
     font-size: 0.875rem;
     color: var(--text-2);
     width: 100%;
+    counter-reset: step;
 }
 
 .hero-steps li {
+    counter-increment: step;
     display: flex;
     gap: 0.6rem;
     align-items: baseline;
 }
 
 .hero-steps li::before {
-    content: counter(list-item);
+    content: counter(step);
     flex: none;
     display: inline-grid;
     place-items: center;

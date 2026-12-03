@@ -26,7 +26,12 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
     if (!item) notFound();
     const findings = await get_findings(item);
     const answers = Object.entries(item.answers);
-    const pending_text = item.status === 'researching' ? 'Being researched…' : 'Not researched yet.';
+    const pending_text =
+        item.status === 'researching'
+            ? 'Being researched…'
+            : item.status === 'failed'
+              ? 'No summary: the research failed.'
+              : 'Not researched yet.';
     return (
         <>
             <Link href={`/lists/${encodeURIComponent(item.list_id)}`} className="crumb">
