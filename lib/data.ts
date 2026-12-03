@@ -13,7 +13,8 @@ import {
     type ItemStatus,
     type ListInput
 } from './lists.ts';
-import type { Finding as ResultFinding } from './findings.ts';
+import { discovery_status, parse_suggestions, type DiscoveryStatus } from './discovery-session.ts';
+import type { Candidate, Finding as ResultFinding } from './findings.ts';
 import type { SpendRow } from './research-session.ts';
 import { TABLE } from './schema.ts';
 import { new_webhook_token } from './webhook.ts';
@@ -25,7 +26,9 @@ import { new_webhook_token } from './webhook.ts';
 // functions near the end (for lib/research.ts) take no user: the webhook's item id comes from the
 // metadata of a session the app created, never from a request. The list webhook functions at the
 // end take no user either: lib/list-webhook.ts checks the list's token instead, and
-// lib/invokedb-watch.ts the InvokeDB webhook's signature.
+// lib/invokedb-watch.ts the InvokeDB webhook's signature. Of the discovery functions (for
+// lib/discovery.ts), get_discovery and get_latest_discovery take a list from get_list; those
+// finding a discovery by its session or key are the webhook's.
 
 export type List = {
     id: string;
@@ -207,22 +210,34 @@ export async function get_list(
     return list && owns(user_id, list) ? list : null;
 }
 
+/**
+ * Makes a list; the new list's id, found again by its webhook token (random, so only this list
+ * has it), or null if reading it back found nothing.
+ */
 export async function create_list(
     input: ListInput,
     user_id: string,
     client: InvokeDB = db()
-): Promise<void> {
+): Promise<string | null> {
     if (!user_id) throw new Error('create_list needs the owner');
+    const webhook_token = new_webhook_token();
     await client.insert(TABLE.lists, [
         {
             user_id,
             name: input.name,
             brief: input.brief,
             fields: JSON.stringify(input.fields),
-            webhook_token: new_webhook_token(),
+            webhook_token,
             created_at: new Date().toISOString()
         }
     ]);
+    const [row] = await client.query_all(TABLE.lists, {
+        filters: [
+            { column: 'user_id', op: 'eq', value: user_id },
+            { column: 'webhook_token', op: 'eq', value: webhook_token }
+        ]
+    });
+    return row && row.user_id === user_id && row.webhook_token === webhook_token ? row._id : null;
 }
 
 /**
@@ -394,13 +409,28 @@ export async function update_item(
  * (lib/research.ts) is checked against, since the cap is the app's, not one user's.
  */
 export async function get_spend_rows(client: InvokeDB = db()): Promise<SpendRow[]> {
-    const rows = await client.query_all(TABLE.items, { fields: ['status', 'cost_usd', 'updated_at'] });
-    return rows.map(row => ({
-        status: str(row.status),
-        cost_usd:
-            typeof row.cost_usd === 'number' && Number.isFinite(row.cost_usd) ? row.cost_usd : null,
-        updated_at: str(row.updated_at)
-    }));
+    const [items, discoveries] = await Promise.all([
+        client.query_all(TABLE.items, { fields: ['status', 'cost_usd', 'updated_at'] }),
+        client.query_all(TABLE.discoveries, { fields: ['status', 'cost_usd', 'finished_at'] })
+    ]);
+    return [
+        ...items.map(row => ({
+            kind: 'item' as const,
+            status: str(row.status),
+            cost_usd: cost(row.cost_usd),
+            updated_at: str(row.updated_at)
+        })),
+        ...discoveries.map(row => ({
+            kind: 'discovery' as const,
+            status: str(row.status),
+            cost_usd: cost(row.cost_usd),
+            updated_at: str(row.finished_at)
+        }))
+    ];
+}
+
+function cost(value: unknown): number | null {
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 /** What makes two finding rows the same finding. */
@@ -600,6 +630,182 @@ export async function set_invokedb_source(
             invokedb_secret: settings?.secret ?? ''
         }
     ]);
+}
+
+/** A search for items to add to a list (see docket_discoveries in lib/schema.ts). */
+export type Discovery = {
+    id: string;
+    list_id: string;
+    request: string;
+    count: number;
+    key: string;
+    /** The finder's session; '' before it starts (or if saving its id failed). */
+    session_id: string;
+    status: DiscoveryStatus;
+    /** The candidates not already on the list, once `done`. */
+    suggestions: Candidate[];
+    error: string;
+    cost_usd: number | null;
+    created_at: string;
+    finished_at: string;
+};
+
+function to_discovery(row: Row): Discovery {
+    return {
+        id: row._id,
+        list_id: str(row.list_id),
+        request: str(row.request),
+        count: typeof row.count === 'number' && Number.isFinite(row.count) ? row.count : 0,
+        key: str(row.key),
+        session_id: str(row.session_id),
+        status: discovery_status(row.status),
+        suggestions: parse_suggestions(row.suggestions),
+        error: str(row.error),
+        cost_usd: cost(row.cost_usd),
+        created_at: str(row.created_at),
+        finished_at: str(row.finished_at)
+    };
+}
+
+/**
+ * A new discovery for a list (one from get_list), `finding`, read back by its random `key`; null
+ * if reading it back found nothing.
+ */
+export async function create_discovery(
+    list: Pick<List, 'id'>,
+    input: { request: string; count: number; key: string },
+    client: InvokeDB = db()
+): Promise<Discovery | null> {
+    await client.insert(TABLE.discoveries, [
+        {
+            list_id: list.id,
+            request: input.request,
+            count: input.count,
+            key: input.key,
+            status: 'finding',
+            created_at: new Date().toISOString()
+        }
+    ]);
+    return get_discovery_by_key(input.key, client);
+}
+
+/** A discovery by the random key in its session's metadata, for the webhook: no user check. */
+export async function get_discovery_by_key(key: string, client: InvokeDB = db()): Promise<Discovery | null> {
+    if (!key) return null;
+    const [row] = await client.query_all(TABLE.discoveries, {
+        filters: [{ column: 'key', op: 'eq', value: key }]
+    });
+    return row && row.key === key ? to_discovery(row) : null;
+}
+
+/** A discovery by its session's id, for the webhook: no user check. */
+export async function get_discovery_by_session(
+    session_id: string,
+    client: InvokeDB = db()
+): Promise<Discovery | null> {
+    if (!session_id) return null;
+    const [row] = await client.query_all(TABLE.discoveries, {
+        filters: [{ column: 'session_id', op: 'eq', value: session_id }]
+    });
+    return row && row.session_id === session_id ? to_discovery(row) : null;
+}
+
+/** A list's newest discovery (the list from get_list), or null if it has none. */
+export async function get_latest_discovery(
+    list: Pick<List, 'id'>,
+    client: InvokeDB = db()
+): Promise<Discovery | null> {
+    const rows = await client.query_all(TABLE.discoveries, {
+        filters: [{ column: 'list_id', op: 'eq', value: list.id }],
+        sort: newest_first
+    });
+    const row = rows.find(r => r.list_id === list.id);
+    return row ? to_discovery(row) : null;
+}
+
+/** One of a list's discoveries (the list from get_list), or null if it isn't that list's. */
+export async function get_discovery(
+    id: string,
+    list: Pick<List, 'id'>,
+    client: InvokeDB = db()
+): Promise<Discovery | null> {
+    if (!is_row_id(id)) return null;
+    const [row] = await client.query_all(TABLE.discoveries, { filters: by_id(id) });
+    return row && row._id === id && row.list_id === list.id ? to_discovery(row) : null;
+}
+
+export type DiscoveryChanges = Partial<{
+    status: DiscoveryStatus;
+    session_id: string;
+    suggestions: Candidate[];
+    error: string;
+    cost_usd: number;
+    finished_at: string;
+}>;
+
+/** Changes a discovery's columns (suggestions as JSON text). */
+export async function update_discovery(
+    discovery: Pick<Discovery, 'id'>,
+    changes: DiscoveryChanges,
+    client: InvokeDB = db()
+): Promise<void> {
+    const { suggestions, ...rest } = changes;
+    await client.update(TABLE.discoveries, [
+        {
+            _id: discovery.id,
+            ...rest,
+            ...(suggestions === undefined ? {} : { suggestions: JSON.stringify(suggestions) })
+        }
+    ]);
+}
+
+/** A "Research these" claim on a discovery (see docket_discovery_claims). */
+export type DiscoveryClaim = { id: string; claim: string; created_at: string };
+
+/**
+ * Saves a "Research these" claim on a discovery, then returns all its claims, this one too. If
+ * saving it fails, a copy that may have been saved anyway is dropped before the error is thrown,
+ * so it doesn't hold the discovery.
+ */
+export async function claim_discovery(
+    discovery: Pick<Discovery, 'id'>,
+    claim: string,
+    client: InvokeDB = db()
+): Promise<DiscoveryClaim[]> {
+    const all = async () =>
+        (
+            await client.query_all(TABLE.discovery_claims, {
+                filters: [{ column: 'discovery_id', op: 'eq', value: discovery.id }]
+            })
+        )
+            .filter(row => row.discovery_id === discovery.id)
+            .map(row => ({ id: row._id, claim: str(row.claim), created_at: str(row.created_at) }));
+    try {
+        await client.insert(TABLE.discovery_claims, [
+            { discovery_id: discovery.id, claim, created_at: new Date().toISOString() }
+        ]);
+    } catch (e) {
+        await all()
+            .then(rows => drop_discovery_claims(rows.filter(r => r.claim === claim).map(r => r.id), client))
+            .catch(() => {}); // the first error is the one to report
+        throw e;
+    }
+    return all();
+}
+
+/** Drops "Research these" claims that added nothing, so trying again works. */
+export async function drop_discovery_claims(ids: string[], client: InvokeDB = db()): Promise<void> {
+    if (ids.length) await client.delete(TABLE.discovery_claims, ids);
+}
+
+/** A list's item texts, for telling which candidates are already on it: no user check. */
+export async function get_item_names(list: Pick<List, 'id'>, client: InvokeDB = db()): Promise<string[]> {
+    const rows = await client.query_all(TABLE.items, {
+        filters: [{ column: 'list_id', op: 'eq', value: list.id }],
+        fields: ['list_id', 'input', 'created_at'],
+        sort: newest_first
+    });
+    return rows.filter(row => row.list_id === list.id).map(row => str(row.input));
 }
 
 /**

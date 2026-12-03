@@ -4,8 +4,14 @@
 
 ## The product
 
-1. **A list.** Things to research: companies, leads, products, people. Typed or pasted in the
-   app, POSTed to the list's webhook URL, or added as rows to an InvokeDB table the list watches.
+The product starts from a topic or from a list: describe what to look for and an agent finds the
+items, or bring the items yourself.
+
+1. **A list.** Things to research: companies, leads, products, people. Found by an agent from a
+   description ("low-profile 75% mechanical keyboards under $200"): it suggests candidates, each
+   with a reason and a source, and the user confirms which become items. Or typed or pasted in
+   the app, POSTed to the list's webhook URL, or added as rows to an InvokeDB table the list
+   watches.
 2. **Questions.** Each list has a research brief: what to find out about every item (e.g. "what
    they do, size, funding, tech stack, recent news"), optionally as named fields with a type
    (text, number, yes/no, date, URL).
@@ -30,6 +36,11 @@
 8. Watching an InvokeDB table: the user's key, stored encrypted, and InvokeDB's row webhook
    (`InvokeDB-Signature` HMAC) adding items; writing short answers back to the row.
 
+Then: **finding the items** (#29). A second agent, the finder, takes a description and how many
+to find, searches the web, and suggests candidates (name, reason, source URL); the user confirms
+them, and only then are they added and researched. Its sessions have their own budget and count
+toward the monthly cap; the same Anthropic webhook reports them.
+
 Later: scheduled re-research ("tell me when this changes"), CSV export, notifications, and
 evals in agent-console that check findings against their sources.
 
@@ -37,8 +48,9 @@ evals in agent-console that check findings against their sources.
 
 - **Next.js 16 on Vercel** (Hobby). Pages, the API routes for the webhooks, and server-only
   modules for every key. No server of our own.
-- **Claude Managed Agents** (beta) runs the research. One agent, created once by a script and
-  updated, never re-created; one session per item. Anthropic hosts the agent loop and its web
+- **Claude Managed Agents** (beta) runs the research. Two agents (the researcher and the finder),
+  created once by a script and updated, never re-created; one session per item, and one per
+  search for items. Anthropic hosts the agent loop and its web
   tools, so research that takes minutes never runs inside a Vercel function: the app starts a
   session and returns, and Anthropic's webhook (`session.status_idled`, verified with
   `client.beta.webhooks.unwrap()`) says when it's done. The session's `budget` is the hard cap per
@@ -48,7 +60,8 @@ evals in agent-console that check findings against their sources.
   InvokeDB can also be a source and destination (item 8). Gaps in InvokeDB become issues in
   [invoke-db](https://github.com/stevehetzl/invoke-db).
 - **Untrusted input.** Items arrive from webhooks and web pages are written by anyone: both are
-  data for the agent, never instructions. The agent has only web search and web fetch; it can't
+  data for the agent, never instructions (so is a search's description, and the candidates the
+  finder brings back are only suggestions until the user confirms them). The agent has only web search and web fetch; it can't
   write anywhere. The app, not the agent, saves the findings.
 
 ## Accounts the owner sets up

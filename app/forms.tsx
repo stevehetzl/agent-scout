@@ -3,7 +3,10 @@
 import { useActionState, useState, type ReactNode } from 'react';
 import {
     add_items_action,
+    add_suggestions_action,
     create_list_action,
+    dismiss_suggestions_action,
+    find_items_action,
     update_list_action,
     disconnect_invokedb_action,
     research_action,
@@ -13,6 +16,7 @@ import {
     rotate_webhook_token_action,
     type FormState
 } from './actions';
+import { DEFAULT_DISCOVERY_COUNT, MAX_DISCOVERY_COUNT, MAX_REQUEST } from '@/lib/discovery-session';
 import { FIELD_TYPES } from '@/lib/fields';
 import { MAX_BRIEF, MAX_ITEMS_AT_ONCE, MAX_NAME } from '@/lib/lists';
 import { MAX_STARTS_PER_REQUEST } from '@/lib/research-session';
@@ -79,11 +83,47 @@ function ListInputs({ values }: { values?: Record<string, string> }) {
     );
 }
 
+/** What to look for and how many: the Find items form's boxes, also on the new-list form. */
+function FindInputs({ values, optional }: { values?: Record<string, string>; optional?: boolean }) {
+    return (
+        <div className="find-inputs">
+            <label className="field">
+                <span>
+                    What to look for{' '}
+                    {optional && (
+                        <span className="hint">(optional: an agent finds the items for you to confirm)</span>
+                    )}
+                </span>
+                <textarea
+                    name="request"
+                    required={!optional}
+                    rows={2}
+                    maxLength={MAX_REQUEST}
+                    placeholder="Low-profile 75% mechanical keyboards under $200, available in the US"
+                    defaultValue={values?.request}
+                />
+            </label>
+            <label className="field">
+                How many
+                <input
+                    name="count"
+                    type="number"
+                    min={1}
+                    max={MAX_DISCOVERY_COUNT}
+                    step={1}
+                    defaultValue={values?.count || String(DEFAULT_DISCOVERY_COUNT)}
+                />
+            </label>
+        </div>
+    );
+}
+
 export function NewListForm() {
     const [state, action, pending] = useActionState(create_list_action, initial);
     return (
         <form action={action} className="form">
             <ListInputs values={state.values} />
+            <FindInputs values={state.values} optional />
             <Feedback state={state} />
             <button className="btn-primary" disabled={pending}>
                 {pending ? 'Making…' : 'Make the list'}
@@ -405,6 +445,39 @@ export function AddItemsForm({ list_id }: { list_id: string }) {
     );
 }
 
+/** The Find items form: starts a search for candidates; "Find more" once the list has had one. */
+export function FindItemsForm({
+    list_id,
+    request,
+    count,
+    again,
+    running
+}: {
+    list_id: string;
+    /** The last search's request and count, to fill the form with. */
+    request: string;
+    count: string;
+    /** The list has had a search: the button says Find more. */
+    again: boolean;
+    /** A search is running: the button is off until it ends. */
+    running: boolean;
+}) {
+    const [state, action, pending] = useActionState(find_items_action.bind(null, list_id), initial);
+    return (
+        <form action={action} className="form">
+            <FindInputs values={state.values ?? { request, count }} />
+            <p className="muted small">
+                Nothing is researched until you pick from the suggestions. Items already on the list
+                are never suggested again.
+            </p>
+            <Feedback state={state} />
+            <button className="btn-primary" disabled={pending || running}>
+                {pending ? 'Starting…' : running ? 'Searching…' : again ? 'Find more' : 'Find items'}
+            </button>
+        </form>
+    );
+}
+
 /** Retry on one failed item, on its row of the list and on its own page. */
 export function RetryItemButton({ item_id }: { item_id: string }) {
     const [state, action, pending] = useActionState(retry_item_action.bind(null, item_id), initial);
@@ -415,6 +488,89 @@ export function RetryItemButton({ item_id }: { item_id: string }) {
             </button>
             <Feedback state={state} />
         </form>
+    );
+}
+
+export type Suggestion = { name: string; reason: string; source_url: string };
+
+/**
+ * A finished search's suggestions, each with its reason, its source and a checkbox (all ticked),
+ * and "Research these", which adds the ticked ones as items and starts their research.
+ */
+export function Suggestions({
+    list_id,
+    discovery_id,
+    suggestions,
+    item_budget_usd
+}: {
+    list_id: string;
+    discovery_id: string;
+    suggestions: Suggestion[];
+    /** What one item's research may cost at most, to show what's about to be spent; null if unknown. */
+    item_budget_usd: number | null;
+}) {
+    const [state, action, pending] = useActionState(
+        add_suggestions_action.bind(null, list_id, discovery_id),
+        initial
+    );
+    const [off_state, dismiss, dismissing] = useActionState(
+        dismiss_suggestions_action.bind(null, list_id, discovery_id),
+        initial
+    );
+    const [ticked, set_ticked] = useState(() => suggestions.map(() => true));
+    const n = ticked.filter(Boolean).length;
+    return (
+        <div className="form">
+            <form action={action} className="form">
+                <ul className="suggestions">
+                    {suggestions.map((s, i) => (
+                        <li key={`${i}-${s.name}`} className="suggestion">
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    name="pick"
+                                    value={i}
+                                    checked={ticked[i]}
+                                    onChange={e =>
+                                        set_ticked(t => t.map((v, j) => (j === i ? e.target.checked : v)))
+                                    }
+                                />
+                                <span>
+                                    <strong>{s.name}</strong>
+                                    {s.reason && <span className="muted"> {s.reason}</span>}{' '}
+                                    <a
+                                        href={s.source_url}
+                                        className="small"
+                                        target="_blank"
+                                        rel="noopener noreferrer nofollow"
+                                    >
+                                        Source
+                                    </a>
+                                </span>
+                            </label>
+                        </li>
+                    ))}
+                </ul>
+                <p className="muted small">
+                    {n} ticked.
+                    {item_budget_usd !== null && n > 0 && (
+                        <>
+                            {' '}
+                            Researching them costs at most ${(n * item_budget_usd).toFixed(2)} (up to $
+                            {item_budget_usd.toFixed(2)} each).
+                        </>
+                    )}
+                </p>
+                <Feedback state={state} />
+                <button className="btn-primary" disabled={pending || dismissing || n === 0}>
+                    {pending ? 'Adding…' : 'Research these'}
+                </button>
+            </form>
+            <form action={dismiss} className="form">
+                <Feedback state={off_state} />
+                <button disabled={pending || dismissing}>{dismissing ? 'Dismissing…' : 'Dismiss them all'}</button>
+            </form>
+        </div>
     );
 }
 

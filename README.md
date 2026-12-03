@@ -2,9 +2,11 @@
 
 **AI research on autopilot: give it a list of things to research, and it brings back the findings.**
 
-Give it a list (companies, leads, products, people) and say what you want to know about each.
-An AI agent researches every item on the web and brings back the findings, each with its
-sources. Items can be added by hand or by a webhook; watching an InvokeDB table is coming.
+Describe what to look for ("low-profile 75% mechanical keyboards under $200") and an agent finds
+the candidates on the web, or bring your own list (companies, leads, products, people); then say
+what you want to know about each. An AI agent researches every item on the web and brings back
+the findings, each with its sources. Items can also be added by hand, by a webhook, or as rows of
+an InvokeDB table the list watches.
 
 Live at **https://docket.stevehetzel.com** (invite only, sign in with GitHub). The plan is in
 [docs/PLAN.md](docs/PLAN.md) and the work is on the
@@ -54,7 +56,8 @@ Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 ## Set up the database tables
 
 The app keeps its lists, items, findings and users in InvokeDB (tables `docket_lists`,
-`docket_items`, `docket_findings`, `docket_users`, `docket_webhook_requests`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
+`docket_items`, `docket_findings`, `docket_users`, `docket_webhook_requests`,
+`docket_discoveries`, `docket_discovery_claims`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
 the schema gains a column, with a read-write `INVOKEDB_API_KEY` in `.env.local`:
 
 ```sh
@@ -64,6 +67,38 @@ node scripts/setup-tables.mjs             # create missing tables and columns
 
 It is idempotent: it only adds what's missing, never drops or changes a column, and reports a
 column whose type differs from the schema (exit code 1).
+
+## Find items
+
+A list can start from a topic instead of items. On the list's page, under **Find items**, say what
+to look for (e.g. "low-profile 75% mechanical keyboards under $200, available in the US") and how
+many (default 8, at most 20); the new-list form takes the same as an optional field, so a list can
+be made from a topic in one step.
+
+That starts one session of a second agent, **Docket finder** (`DOCKET_FINDER_AGENT_ID`, same model,
+environment and tools as the researcher: web search and web fetch only), and returns at once. The
+finder looks for real, distinct, current candidates and finishes with a JSON object (the schema is
+`DISCOVERY_RESULT_SCHEMA` in `lib/findings.ts`): for each, a short name (what becomes the item's
+text), a one-line reason and a source URL. It's told never to invent one and to skip anything it
+can't confirm. The request and the names of the list's items go in the user message, delimited, as
+data.
+
+When Anthropic's webhook reports the session finished (the same endpoint as research; the app tells
+a discovery from research by the session's id, saved in `docket_discoveries`), the candidates
+appear on the list's page as **suggestions**, each with its reason, its source and a ticked
+checkbox. **Research these** adds the ticked ones as items and starts their research; nothing is
+researched before that, so a wrong candidate costs nothing, and the page shows what researching the
+ticked ones may cost. **Dismiss them all** puts them away.
+
+- A candidate whose name matches an item already on the list (case-insensitive) is never
+  suggested or added. **Find more** with the same request tells the finder what's on the list, so
+  it doesn't suggest them again.
+- Each search has a budget of `DOCKET_DISCOVERY_BUDGET_USD` dollars (default 1.00) and counts
+  toward `DOCKET_MONTHLY_CAP_USD` like research: a search won't start if its full budget wouldn't
+  fit, and a running search reserves it. One search runs per list at a time.
+- A search that fails says why on the list's page, with a link to its session in the Console.
+- A repeated webhook delivery never adds suggestions twice, and pressing Research these twice
+  never adds items twice.
 
 ## Add items from anywhere
 
@@ -122,18 +157,20 @@ nobody sees them; to keep one, set its `user_id` in InvokeDB to the owner's `doc
 
 ## Set up the research agent
 
-The research runs on Claude Managed Agents: one agent and one cloud environment, created once
-and then updated. The definition (model, system prompt, tools: web search and web fetch only) is
-in `lib/research-agent.ts`; the result format is in `lib/findings.ts`.
+The research runs on Claude Managed Agents: two agents (the researcher and the finder, which
+suggests items for a list) and one cloud environment, created once and then updated. The
+definitions (model, system prompt, tools: web search and web fetch only) are in
+`lib/research-agent.ts`; the result formats are in `lib/findings.ts`.
 
 ```sh
 npm run setup-agent -- --dry-run   # print what it would send; calls nothing
 npm run setup-agent                # create or update (needs ANTHROPIC_API_KEY in .env.local)
 ```
 
-The first run (no `DOCKET_AGENT_ID` / `DOCKET_ENVIRONMENT_ID`) creates the agent and the
-environment and prints their ids: put them in `.env.local` and in the Vercel project's
-environment variables. Later runs update both to the current definition (the agent gets a new
+The first run (no `DOCKET_AGENT_ID` / `DOCKET_FINDER_AGENT_ID` / `DOCKET_ENVIRONMENT_ID`) creates
+the agents and the environment and prints their ids: put them in `.env.local` and in the Vercel
+project's environment variables. (An existing setup gets the finder the same way: the next run
+creates it, since it has no id yet.) Later runs update both to the current definition (the agent gets a new
 version). Run it again after changing `lib/research-agent.ts` or `lib/findings.ts`. CI never
 runs it.
 

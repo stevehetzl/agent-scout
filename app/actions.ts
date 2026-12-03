@@ -12,8 +12,10 @@ import {
     type List,
     type SourceSettings
 } from '@/lib/data';
+import { add_suggestions, dismiss_suggestions, start_discovery } from '@/lib/discovery';
+import { validate_discovery_form, type DiscoveryRequest } from '@/lib/discovery-session';
 import { field_lines } from '@/lib/fields';
-import { InvokeDB, InvokeDBError } from '@/lib/invokedb';
+import { db, InvokeDB, InvokeDBError } from '@/lib/invokedb';
 import { edit_list, type EditListResult } from '@/lib/list-edit';
 import { validate_source_form } from '@/lib/invokedb-source';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
@@ -46,11 +48,21 @@ function log_failure(what: string, e: unknown) {
 
 export async function create_list_action(_prev: FormState, form: FormData): Promise<FormState> {
     const user = await require_user();
-    const values = { name: text(form, 'name'), brief: text(form, 'brief'), fields: text(form, 'fields') };
+    const values = {
+        name: text(form, 'name'),
+        brief: text(form, 'brief'),
+        fields: text(form, 'fields'),
+        request: text(form, 'request'),
+        count: text(form, 'count')
+    };
     const checked = validate_list_form(values);
-    if (!checked.ok) return { errors: checked.errors, values };
+    // What to look for is optional: when given, the list starts with a search for its items
+    const find = values.request.trim() ? validate_discovery_form(values) : null;
+    const errors = [...(checked.ok ? [] : checked.errors), ...(find && !find.ok ? find.errors : [])];
+    if (!checked.ok || (find && !find.ok)) return { errors, values };
+    let list_id: string | null;
     try {
-        await create_list(checked.value, user.id);
+        list_id = await create_list(checked.value, user.id);
     } catch (e) {
         log_failure('create list', e);
         if (e instanceof InvokeDBError && e.unsure) {
@@ -67,8 +79,128 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
         }
         return { errors: [SAVE_FAILED], values };
     }
+    if (!find) {
+        refresh();
+        return { errors: [], message: `Made the list "${checked.value.name}".` };
+    }
+    const started = list_id
+        ? await find_items({ id: list_id }, find.value)
+        : { ok: false as const, error: COULD_NOT_FIND };
+    if (!list_id || !started.ok) {
+        refresh();
+        return {
+            errors: [
+                `Made the list "${checked.value.name}", but the search for its items didn't start: ` +
+                    `${started.ok ? COULD_NOT_FIND : started.error} Open the list to try again.`
+            ]
+        };
+    }
+    // The list's page shows the search running, then its suggestions
+    redirect(`/lists/${encodeURIComponent(list_id)}`);
+}
+
+const COULD_NOT_FIND = 'The search could not be started. Try again in a moment.';
+
+/** Starts a discovery for the list; never throws. */
+async function find_items(list: Pick<List, 'id'>, input: DiscoveryRequest) {
+    try {
+        return await start_discovery(list, input);
+    } catch (e) {
+        log_failure('find items', e);
+        return { ok: false as const, error: COULD_NOT_FIND };
+    }
+}
+
+/**
+ * The Find items form: starts a search (one finder session) for candidates to add to the list.
+ * Nothing is added or researched until the user picks from its suggestions.
+ */
+export async function find_items_action(
+    list_id: string,
+    _prev: FormState,
+    form: FormData
+): Promise<FormState> {
+    const user = await require_user();
+    const values = { request: text(form, 'request'), count: text(form, 'count') };
+    const checked = validate_discovery_form(values);
+    if (!checked.ok) return { errors: checked.errors, values };
+    let list: List | null;
+    try {
+        list = await get_list(list_id, user.id);
+    } catch (e) {
+        log_failure('find items', e);
+        return { errors: [SAVE_FAILED], values };
+    }
+    if (!list) return { errors: ['That list no longer exists.'], values };
+    const started = await find_items(list, checked.value);
+    if (!started.ok) return { errors: [started.error], values };
     refresh();
-    return { errors: [], message: `Made the list "${checked.value.name}".` };
+    return {
+        errors: [],
+        message:
+            `Looking for up to ${checked.value.count}. The suggestions appear on this page when the ` +
+            'search ends, usually within a few minutes: reload to see them.',
+        values
+    };
+}
+
+/** "Research these": adds the ticked suggestions as items and starts their research. */
+export async function add_suggestions_action(
+    list_id: string,
+    discovery_id: string,
+    _prev: FormState,
+    form: FormData
+): Promise<FormState> {
+    const user = await require_user();
+    const picked = form
+        .getAll('pick')
+        .map(v => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : -1));
+    let list: List | null;
+    try {
+        list = await get_list(list_id, user.id);
+    } catch (e) {
+        log_failure('add suggestions', e);
+        return { errors: [SAVE_FAILED] };
+    }
+    if (!list) return { errors: ['That list no longer exists.'] };
+    let result: Awaited<ReturnType<typeof add_suggestions>>;
+    try {
+        result = await add_suggestions(list, discovery_id, picked, db());
+    } catch (e) {
+        log_failure('add suggestions', e);
+        refresh();
+        return {
+            errors: [
+                'Could not add all of them. Check the list, then press Research these again: ' +
+                    'anything already added is left out.'
+            ]
+        };
+    }
+    if (!result.ok) {
+        refresh();
+        return { errors: [result.error] };
+    }
+    const { added, skipped } = result;
+    const parts = [`Added ${added} item${added === 1 ? '' : 's'}.`];
+    if (skipped > 0) parts.push(`${skipped} already on the list ${skipped === 1 ? 'was' : 'were'} left out.`);
+    if (added > 0) parts.push(await research_next(list));
+    refresh();
+    return { errors: [], message: parts.filter(Boolean).join(' ') };
+}
+
+/** Puts the waiting suggestions away without adding any. */
+export async function dismiss_suggestions_action(list_id: string, discovery_id: string): Promise<FormState> {
+    const user = await require_user();
+    try {
+        const list = await get_list(list_id, user.id);
+        if (!list) return { errors: ['That list no longer exists.'] };
+        await dismiss_suggestions(list, discovery_id, db());
+    } catch (e) {
+        log_failure('dismiss suggestions', e);
+        return { errors: [SAVE_FAILED] };
+    }
+    refresh();
+    return { errors: [], message: 'Dismissed.' };
 }
 
 /**

@@ -543,6 +543,45 @@ textarea:focus-visible {
     border-color: var(--accent);
 }
 
+/* What to look for and how many, side by side */
+.find-inputs {
+    display: grid;
+    grid-template-columns: 1fr 7rem;
+    gap: 1rem;
+    align-items: start;
+}
+
+@media (max-width: 30rem) {
+    .find-inputs {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* A search's suggestions, each with a checkbox */
+.suggestions {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.suggestion label {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    cursor: pointer;
+}
+
+.suggestion input[type='checkbox'] {
+    width: auto;
+    margin-top: 0.25rem;
+    accent-color: var(--accent);
+}
+
 /* ---------- Callouts (form feedback, errors) ---------- */
 
 .callout {
