@@ -380,6 +380,110 @@ test('Research these adds only the ticked suggestions, once, leaving out what is
     assert.equal(db.tables.docket_items.length, 2);
 });
 
+/** Runs `a` until it has saved its claim, then all of `b`, then the rest of `a`. */
+async function b_claims_after_a_wrote(db: ReturnType<typeof with_suggestions>, a: () => Promise<unknown>, b: () => Promise<unknown>) {
+    const insert = db.insert;
+    let release!: () => void;
+    const paused = new Promise<void>(r => (release = r));
+    let reached!: () => void;
+    const at_claim = new Promise<void>(r => (reached = r));
+    let first = true;
+    db.insert = async (table, rows) => {
+        await insert(table, rows);
+        if (table === 'docket_discovery_claims' && first) {
+            first = false;
+            reached();
+            await paused;
+        }
+    };
+    const running = a();
+    await at_claim;
+    db.insert = insert;
+    const b_result = await b();
+    release();
+    return [await running, b_result];
+}
+
+test('two Research these at once never add the suggestions twice', async () => {
+    // A and B both read the discovery while it is `done` (B only after A saved its claim); then B
+    // saves its claim and reads A's, so B backs off and A goes on: the items are added once.
+    const db = with_suggestions();
+    const [a, b] = (await b_claims_after_a_wrote(
+        db,
+        () => add_suggestions({ id: L1 }, D1, [0, 1, 2], db),
+        () => add_suggestions({ id: L1 }, D1, [0, 1, 2], db)
+    )) as { ok: boolean }[];
+    assert.deepEqual(a, { ok: true, added: 3, skipped: 0 });
+    assert.equal(b.ok, false);
+    assert.equal(db.tables.docket_items.length, 3);
+    assert.equal(db.tables.docket_discoveries[0].status, 'added');
+    assert.equal(db.tables.docket_discovery_claims.length, 1);
+});
+
+test('two Research these that each see the other back off, and trying again adds them once', async () => {
+    const db = with_suggestions();
+    const query_all = db.query_all;
+    // Both claims are saved before either is read back
+    let release!: () => void;
+    const both_saved = new Promise<void>(r => (release = r));
+    let saved = 0;
+    db.query_all = (async (table: string, options?: QueryOptions) => {
+        if (table === 'docket_discovery_claims' && saved < 2) {
+            if (++saved === 2) release();
+            await both_saved;
+        }
+        return query_all(table, options);
+    }) as typeof db.query_all;
+    const results = await Promise.all([
+        add_suggestions({ id: L1 }, D1, [0, 1, 2], db),
+        add_suggestions({ id: L1 }, D1, [0, 1, 2], db)
+    ]);
+    db.query_all = query_all;
+    assert.deepEqual(results.map(r => r.ok), [false, false]);
+    assert.equal(db.tables.docket_items?.length ?? 0, 0);
+    assert.equal(db.tables.docket_discovery_claims.length, 0);
+    assert.equal(db.tables.docket_discoveries[0].status, 'done');
+    assert.deepEqual(await add_suggestions({ id: L1 }, D1, [0, 1, 2], db), { ok: true, added: 3, skipped: 0 });
+    assert.equal(db.tables.docket_items.length, 3);
+});
+
+test('a claim left by a request that died long ago no longer holds the suggestions', async () => {
+    const db = with_suggestions();
+    db.tables.docket_discovery_claims = [
+        { _id: '64e000000000000000000001', discovery_id: D1, claim: 'old', created_at: '2026-01-01T00:00:00.000Z' }
+    ];
+    assert.deepEqual(await add_suggestions({ id: L1 }, D1, [0], db), { ok: true, added: 1, skipped: 0 });
+});
+
+test('a Research these that read the discovery before another added it adds nothing', async () => {
+    // B reads `done`, then A adds the suggestions whole, then B saves its claim: B sees A's
+    const db = with_suggestions();
+    const query_all = db.query_all;
+    let release!: () => void;
+    const paused = new Promise<void>(r => (release = r));
+    let reached!: () => void;
+    const read = new Promise<void>(r => (reached = r));
+    let first = true;
+    db.query_all = (async (table: string, options?: QueryOptions) => {
+        // A copy: what B read stays as it was when it read it
+        const rows: Row[] = (await query_all(table, options)).map(r => ({ ...r }));
+        if (table === 'docket_discoveries' && first) {
+            first = false;
+            reached();
+            await paused;
+        }
+        return rows;
+    }) as typeof db.query_all;
+    const b = add_suggestions({ id: L1 }, D1, [0, 1, 2], db);
+    await read;
+    db.query_all = query_all;
+    assert.deepEqual(await add_suggestions({ id: L1 }, D1, [0, 1, 2], db), { ok: true, added: 3, skipped: 0 });
+    release();
+    assert.equal((await b).ok, false);
+    assert.equal(db.tables.docket_items.length, 3);
+    assert.equal(db.tables.docket_discoveries[0].status, 'added');
+});
+
 test('Research these with nothing ticked, or on another list, adds nothing', async () => {
     const db = with_suggestions();
     assert.equal((await add_suggestions({ id: L1 }, D1, [], db)).ok, false);
@@ -392,11 +496,13 @@ test('if adding fails the suggestions wait again, and trying again adds only wha
     const db = with_suggestions();
     const insert = db.insert;
     db.insert = async (table, rows) => {
+        if (table !== 'docket_items') return insert(table, rows);
         await insert(table, rows.slice(0, 1)); // saves one row, then fails
         throw new Error('InvokeDB is down');
     };
     await assert.rejects(add_suggestions({ id: L1 }, D1, [0, 1], db));
     assert.equal(db.tables.docket_discoveries[0].status, 'done');
+    assert.equal(db.tables.docket_discovery_claims.length, 0);
     db.insert = insert;
     const added = await add_suggestions({ id: L1 }, D1, [0, 1], db);
     assert.deepEqual(added, { ok: true, added: 1, skipped: 1 });
@@ -404,6 +510,19 @@ test('if adding fails the suggestions wait again, and trying again adds only wha
         db.tables.docket_items.map(i => i.input),
         ['NuPhy Air75 V2', 'Lofree Flow']
     );
+});
+
+test('a claim whose save failed (but was saved) does not hold the suggestions', async () => {
+    const db = with_suggestions();
+    const insert = db.insert;
+    db.insert = async (table, rows) => {
+        await insert(table, rows);
+        throw new Error('InvokeDB timed out');
+    };
+    await assert.rejects(add_suggestions({ id: L1 }, D1, [0], db));
+    db.insert = insert;
+    assert.equal(db.tables.docket_discovery_claims.length, 0);
+    assert.deepEqual(await add_suggestions({ id: L1 }, D1, [0], db), { ok: true, added: 1, skipped: 0 });
 });
 
 test('dismissed suggestions are put away and cannot be added', async () => {

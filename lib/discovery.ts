@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { month_spend, resolve_deps, why, type ResearchClient, type ResearchDeps } from './agent-client.ts';
 import {
     add_items,
+    claim_discovery,
     create_discovery,
+    drop_discovery_claims,
     get_discovery,
     get_discovery_by_key,
     get_discovery_by_session,
@@ -167,12 +169,16 @@ export async function handle_discovery_session(
     return 'done';
 }
 
-export type Added = { ok: true; added: number; skipped: number } | { ok: false; error: string };
+/** How long a "Research these" claim holds a discovery that is still `done` (10 minutes). */
+export const CLAIM_EXPIRES_MS = 10 * 60 * 1000;
+
+export type Added ={ ok: true; added: number; skipped: number } | { ok: false; error: string };
 
 /**
  * Adds the picked suggestions (by their index) of one of the list's discoveries as `new` items,
  * leaving out any already on the list, and marks the discovery `added`. The discovery is claimed
- * first (a random value in `claim`, read back), so a second click doesn't add them again. If
+ * first (a row in docket_discovery_claims that must be its only one), so a second click, even
+ * from another tab at the same moment, doesn't add them again. If
  * adding fails it goes back to `done`, and trying again adds only what's still missing. The caller
  * starts the research.
  */
@@ -192,18 +198,34 @@ export async function add_suggestions(
         .map(i => discovery.suggestions[i].name);
     if (!chosen.length) return { ok: false, error: 'Tick at least one suggestion to research.' };
 
+    // Claim it. A request goes on only if, once its claim is saved, its claim is the only one on
+    // the discovery. Of two claims, the read after the one saved second sees the other, so at
+    // most one request goes on. Two that overlap can each see the other and both back off,
+    // dropping their claims so trying again works: the price of never adding them twice. A claim
+    // older than CLAIM_EXPIRES_MS on a discovery still `done` belongs to a request that died
+    // before adding anything, so it no longer counts.
     const claim = randomUUID();
-    await update_discovery(discovery, { status: 'added', claim }, db);
-    const after = await get_discovery(discovery_id, list, db);
-    if (after?.claim !== claim) return { ok: false, error: 'These suggestions were already added.' };
+    const claims = await claim_discovery(discovery, claim, db);
+    const mine = claims.find(c => c.claim === claim);
+    if (!mine) return { ok: false, error: 'These suggestions could not be added. Try again in a moment.' };
+    const since = Date.now() - CLAIM_EXPIRES_MS;
+    if (claims.some(c => c.id !== mine.id && !(Date.parse(c.created_at) < since))) {
+        await drop_discovery_claims([mine.id], db);
+        return {
+            ok: false,
+            error: 'These suggestions are already being added. Reload the page, and if they are still waiting, try again.'
+        };
+    }
+    await update_discovery(discovery, { status: 'added' }, db);
 
     const names = names_to_add(chosen, await get_item_names(list, db));
     try {
         if (names.length) await add_items(list, names, db);
     } catch (e) {
-        await update_discovery(discovery, { status: 'done', claim: '' }, db).catch(err =>
-            console.error(`discovery: reopening ${discovery.id}:`, why(err))
-        );
+        // Reopened, and the claim dropped: trying again adds only what is still missing
+        await update_discovery(discovery, { status: 'done' }, db)
+            .then(() => drop_discovery_claims([mine.id], db))
+            .catch(err => console.error(`discovery: reopening ${discovery.id}:`, why(err)));
         throw e;
     }
     return { ok: true, added: names.length, skipped: chosen.length - names.length };

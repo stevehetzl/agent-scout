@@ -97,8 +97,7 @@ export const TABLES: Table[] = [
         // `count` how many. `key` is a random value in the session's metadata, so the webhook finds
         // the row even if saving `session_id` failed. `status` is finding, done, failed, added or
         // dismissed; `suggestions` is JSON text, [{name, reason, source_url}], the candidates not
-        // already on the list. `claim` is a random value telling concurrent "Research these" apart.
-        // `cost_usd` counts toward the monthly cap like an item's
+        // already on the list. `cost_usd` counts toward the monthly cap like an item's
         name: 'docket_discoveries',
         columns: [
             s('list_id'),
@@ -110,10 +109,16 @@ export const TABLES: Table[] = [
             s('suggestions'),
             s('error'),
             n('cost_usd'),
-            s('claim'),
             d('created_at'),
             d('finished_at')
         ]
+    },
+    {
+        // A "Research these" on a discovery (lib/discovery.ts add_suggestions): one row per
+        // request, `claim` a random value. A request adds the suggestions only if, once its row is
+        // saved, its claim is the only one for the discovery, so two at once never both add them.
+        name: 'docket_discovery_claims',
+        columns: [s('discovery_id'), s('claim'), d('created_at')]
     }
 ];
 
@@ -124,5 +129,6 @@ export const TABLE = {
     findings: 'docket_findings',
     users: 'docket_users',
     webhook_requests: 'docket_webhook_requests',
-    discoveries: 'docket_discoveries'
+    discoveries: 'docket_discoveries',
+    discovery_claims: 'docket_discovery_claims'
 } as const;

@@ -646,7 +646,6 @@ export type Discovery = {
     suggestions: Candidate[];
     error: string;
     cost_usd: number | null;
-    claim: string;
     created_at: string;
     finished_at: string;
 };
@@ -663,7 +662,6 @@ function to_discovery(row: Row): Discovery {
         suggestions: parse_suggestions(row.suggestions),
         error: str(row.error),
         cost_usd: cost(row.cost_usd),
-        claim: str(row.claim),
         created_at: str(row.created_at),
         finished_at: str(row.finished_at)
     };
@@ -742,7 +740,6 @@ export type DiscoveryChanges = Partial<{
     suggestions: Candidate[];
     error: string;
     cost_usd: number;
-    claim: string;
     finished_at: string;
 }>;
 
@@ -760,6 +757,45 @@ export async function update_discovery(
             ...(suggestions === undefined ? {} : { suggestions: JSON.stringify(suggestions) })
         }
     ]);
+}
+
+/** A "Research these" claim on a discovery (see docket_discovery_claims). */
+export type DiscoveryClaim = { id: string; claim: string; created_at: string };
+
+/**
+ * Saves a "Research these" claim on a discovery, then returns all its claims, this one too. If
+ * saving it fails, a copy that may have been saved anyway is dropped before the error is thrown,
+ * so it doesn't hold the discovery.
+ */
+export async function claim_discovery(
+    discovery: Pick<Discovery, 'id'>,
+    claim: string,
+    client: InvokeDB = db()
+): Promise<DiscoveryClaim[]> {
+    const all = async () =>
+        (
+            await client.query_all(TABLE.discovery_claims, {
+                filters: [{ column: 'discovery_id', op: 'eq', value: discovery.id }]
+            })
+        )
+            .filter(row => row.discovery_id === discovery.id)
+            .map(row => ({ id: row._id, claim: str(row.claim), created_at: str(row.created_at) }));
+    try {
+        await client.insert(TABLE.discovery_claims, [
+            { discovery_id: discovery.id, claim, created_at: new Date().toISOString() }
+        ]);
+    } catch (e) {
+        await all()
+            .then(rows => drop_discovery_claims(rows.filter(r => r.claim === claim).map(r => r.id), client))
+            .catch(() => {}); // the first error is the one to report
+        throw e;
+    }
+    return all();
+}
+
+/** Drops "Research these" claims that added nothing, so trying again works. */
+export async function drop_discovery_claims(ids: string[], client: InvokeDB = db()): Promise<void> {
+    if (ids.length) await client.delete(TABLE.discovery_claims, ids);
 }
 
 /** A list's item texts, for telling which candidates are already on it: no user check. */
