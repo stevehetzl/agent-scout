@@ -4,10 +4,40 @@
 
 Give it a list (companies, leads, products, people) and say what you want to know about each.
 An AI agent researches every item on the web and brings back the findings, each with its
-sources. Items can be added by hand, by a webhook, or from an InvokeDB table it watches.
+sources. Items can be added by hand or by a webhook; watching an InvokeDB table is coming.
 
-Under construction: the plan is in [docs/PLAN.md](docs/PLAN.md) and the work is on the
+Live at **https://docket.stevehetzel.com** (invite only, sign in with GitHub). The plan is in
+[docs/PLAN.md](docs/PLAN.md) and the work is on the
 [board](https://github.com/users/stevehetzl/projects/6).
+
+![A list in Docket: its brief and fields, then each item with its status and summary](docs/screenshots/list.png)
+
+Each item gets a summary, an answer per field, and the findings behind them, every finding with
+its source, a quote and how sure the agent is:
+
+![A researched item: summary, answers and findings with sources](docs/screenshots/item.png)
+
+<details>
+<summary>More screenshots: your lists, signing in</summary>
+
+![Your lists, each with its progress, and the form for a new list](docs/screenshots/lists.png)
+
+![Sign in with GitHub](docs/screenshots/signin.png)
+
+</details>
+
+_The screenshots show sample data._
+
+## How it works
+
+- **Next.js 16 on Vercel.** Lists, items and findings live in
+  [InvokeDB](https://invokedb.com) through its API.
+- **Research runs on Claude Managed Agents** (`claude-opus-5-5`): one session per item, with
+  only web search and web fetch, and a dollar budget per item plus a monthly cap. The app starts
+  a session and returns; Anthropic's webhook says when it's done, and the app (not the agent)
+  saves the structured result.
+- **Item text and web pages are treated as data, never instructions,** and keys never leave
+  the server.
 
 ## Run it
 
