@@ -2,17 +2,21 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { NewListForm } from './forms';
+import { Empty, Loading, StatusCounts } from './ui';
 import { get_lists, type ListSummary } from '@/lib/data';
-import { ITEM_STATUSES } from '@/lib/lists';
 import { TAGLINE } from '@/lib/product';
 import { require_user } from '@/lib/session';
 
 export default function Home() {
     return (
         <main>
-            <h1>Docket</h1>
-            <p className="muted">{TAGLINE}</p>
-            <Suspense fallback={<p className="muted">Loading your lists…</p>}>
+            <div className="page-head">
+                <div>
+                    <h1>Your lists</h1>
+                    <p className="muted">{TAGLINE}</p>
+                </div>
+            </div>
+            <Suspense fallback={<Loading label="Loading your lists…" kind="cards" />}>
                 <YourLists />
             </Suspense>
         </main>
@@ -25,44 +29,49 @@ async function YourLists() {
     const lists = await get_lists(user.id);
     return (
         <>
-            <h2>Lists</h2>
-            <Lists lists={lists} />
-            <h2>New list</h2>
-            <NewListForm />
+            <section aria-labelledby="lists-heading">
+                <div className="section-head">
+                    <h2 id="lists-heading">
+                        Lists<span className="count">{lists.length}</span>
+                    </h2>
+                </div>
+                <Lists lists={lists} />
+            </section>
+            <section className="section card" aria-labelledby="new-list-heading">
+                <h2 id="new-list-heading">New list</h2>
+                <p className="card-sub">Name it, then say what to find out about each item.</p>
+                <NewListForm />
+            </section>
         </>
     );
 }
 
 function Lists({ lists }: { lists: ListSummary[] }) {
-    if (!lists.length) return <p className="muted">No lists yet: make one below.</p>;
+    if (!lists.length) {
+        return (
+            <Empty title="No lists yet">
+                Make one below: give it a name and what to find out, then add the items.
+            </Empty>
+        );
+    }
     return (
-        <table>
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    {ITEM_STATUSES.map(s => (
-                        <th key={s} className="num">
-                            {s}
-                        </th>
-                    ))}
-                    <th className="num">total</th>
-                </tr>
-            </thead>
-            <tbody>
-                {lists.map(list => (
-                    <tr key={list.id}>
-                        <td>
+        <ul className="list-cards">
+            {lists.map(list => (
+                <li key={list.id}>
+                    <article className="card list-card">
+                        <h3>
                             <Link href={`/lists/${encodeURIComponent(list.id)}`}>{list.name}</Link>
-                        </td>
-                        {ITEM_STATUSES.map(s => (
-                            <td key={s} className="num">
-                                {list.counts[s]}
-                            </td>
-                        ))}
-                        <td className="num">{list.total}</td>
-                    </tr>
-                ))}
-            </tbody>
-        </table>
+                        </h3>
+                        {list.brief && <p className="brief">{list.brief}</p>}
+                        <div className="list-card-foot">
+                            <span className="faint small">
+                                {list.total} item{list.total === 1 ? '' : 's'}
+                            </span>
+                            <StatusCounts counts={list.counts} total={list.total} />
+                        </div>
+                    </article>
+                </li>
+            ))}
+        </ul>
     );
 }

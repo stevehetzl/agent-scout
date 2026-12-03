@@ -18,7 +18,7 @@ const initial: FormState = { errors: [] };
 function Feedback({ state }: { state: FormState }) {
     if (state.errors.length) {
         return (
-            <ul className="errors" aria-live="polite">
+            <ul className="callout callout-danger" role="alert">
                 {state.errors.map(e => (
                     <li key={e}>{e}</li>
                 ))}
@@ -26,7 +26,7 @@ function Feedback({ state }: { state: FormState }) {
         );
     }
     return state.message ? (
-        <p className="muted" aria-live="polite">
+        <p className="callout callout-success" role="status">
             {state.message}
         </p>
     ) : null;
@@ -36,11 +36,17 @@ export function NewListForm() {
     const [state, action, pending] = useActionState(create_list_action, initial);
     return (
         <form action={action} className="form">
-            <label>
+            <label className="field">
                 Name
-                <input name="name" required maxLength={MAX_NAME} defaultValue={state.values?.name} />
+                <input
+                    name="name"
+                    required
+                    maxLength={MAX_NAME}
+                    placeholder="Seed-stage fintechs"
+                    defaultValue={state.values?.name}
+                />
             </label>
-            <label>
+            <label className="field">
                 What to find out about each item
                 <textarea
                     name="brief"
@@ -51,18 +57,23 @@ export function NewListForm() {
                     defaultValue={state.values?.brief}
                 />
             </label>
-            <label>
-                Fields (optional), one per line: <code>name | type | description</code>
+            <label className="field">
+                <span>
+                    Fields <span className="hint">(optional), one per line:</span>{' '}
+                    <code>name | type | description</code>
+                </span>
                 <textarea
                     name="fields"
                     rows={3}
                     placeholder={'employees | number | Head count\nwebsite | url'}
                     defaultValue={state.values?.fields}
                 />
-                <span className="muted">Types: {FIELD_TYPES.join(', ')} (text if left out).</span>
+                <span className="hint">Types: {FIELD_TYPES.join(', ')} (text if left out).</span>
             </label>
             <Feedback state={state} />
-            <button disabled={pending}>{pending ? 'Making…' : 'Make the list'}</button>
+            <button className="btn-primary" disabled={pending}>
+                {pending ? 'Making…' : 'Make the list'}
+            </button>
         </form>
     );
 }
@@ -72,6 +83,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     return (
         <button
             type="button"
+            className="btn-small"
             onClick={async () => {
                 try {
                     await navigator.clipboard.writeText(text);
@@ -106,7 +118,7 @@ export function WebhookPanel({
         <div className="form">
             {url && curl ? (
                 <>
-                    <p>
+                    <p className="muted small">
                         POST JSON <code>{'{ "input": "..." }'}</code> or{' '}
                         <code>{'{ "items": ["...", ...] }'}</code> (at most {MAX_ITEMS_PER_REQUEST}{' '}
                         items, {MAX_INPUT} characters each) to this URL to add items from anywhere. The
@@ -115,20 +127,30 @@ export function WebhookPanel({
                         <code>Idempotency-Key</code> header to make retries safe. Keep the URL secret:
                         anyone with it can add items.
                     </p>
-                    <pre className="pre">{url}</pre>
-                    <p>
-                        <CopyButton text={url} label="Copy the URL" />
-                    </p>
-                    <pre className="pre">{curl}</pre>
-                    <p>
-                        <CopyButton text={curl} label="Copy the example" />
-                    </p>
+                    <div className="code-block">
+                        <div className="code-block-head">
+                            <span>Webhook URL</span>
+                            <CopyButton text={url} label="Copy the URL" />
+                        </div>
+                        <pre className="code">{url}</pre>
+                    </div>
+                    <div className="code-block">
+                        <div className="code-block-head">
+                            <span>Example</span>
+                            <CopyButton text={curl} label="Copy the example" />
+                        </div>
+                        <pre className="code">{curl}</pre>
+                    </div>
                 </>
             ) : (
-                <p className="muted">This list has no webhook URL yet.</p>
+                <div className="empty empty-small">
+                    This list has no webhook URL yet. Make one to add items from a script, a form or
+                    another app.
+                </div>
             )}
             <form
                 action={action}
+                className="form"
                 onSubmit={e => {
                     if (url && !confirm('Make a new URL? The current one stops working at once.')) {
                         e.preventDefault();
@@ -136,7 +158,7 @@ export function WebhookPanel({
                 }}
             >
                 <Feedback state={state} />
-                <button disabled={pending}>
+                <button className={url ? undefined : 'btn-primary'} disabled={pending}>
                     {pending ? 'Making…' : url ? 'Make a new URL (rotate the token)' : 'Make a webhook URL'}
                 </button>
             </form>
@@ -148,8 +170,11 @@ export function AddItemsForm({ list_id }: { list_id: string }) {
     const [state, action, pending] = useActionState(add_items_action.bind(null, list_id), initial);
     return (
         <form action={action} className="form">
-            <label>
-                Items, one per line (at most {MAX_ITEMS_AT_ONCE} at once)
+            <label className="field">
+                <span>
+                    Items, one per line{' '}
+                    <span className="hint">(at most {MAX_ITEMS_AT_ONCE} at once)</span>
+                </span>
                 <textarea
                     name="items"
                     required
@@ -159,7 +184,9 @@ export function AddItemsForm({ list_id }: { list_id: string }) {
                 />
             </label>
             <Feedback state={state} />
-            <button disabled={pending}>{pending ? 'Adding…' : 'Add items'}</button>
+            <button className="btn-primary" disabled={pending}>
+                {pending ? 'Adding…' : 'Add items'}
+            </button>
         </form>
     );
 }
@@ -167,13 +194,19 @@ export function AddItemsForm({ list_id }: { list_id: string }) {
 export function ResearchButton({ list_id, waiting }: { list_id: string; waiting: number }) {
     const [state, action, pending] = useActionState(research_action.bind(null, list_id), initial);
     return (
-        <form action={action} className="form">
-            <p className="muted">
-                {waiting} item{waiting === 1 ? '' : 's'} waiting. Research starts at most{' '}
-                {MAX_STARTS_PER_REQUEST} at a time.
-            </p>
+        <form action={action} className="research">
+            <div className="research-bar">
+                <p className="small">
+                    <strong>
+                        {waiting} item{waiting === 1 ? '' : 's'} waiting.
+                    </strong>{' '}
+                    <span className="muted">Research starts at most {MAX_STARTS_PER_REQUEST} at a time.</span>
+                </p>
+                <button className="btn-primary" disabled={pending}>
+                    {pending ? 'Starting…' : 'Research'}
+                </button>
+            </div>
             <Feedback state={state} />
-            <button disabled={pending}>{pending ? 'Starting…' : 'Research'}</button>
         </form>
     );
 }

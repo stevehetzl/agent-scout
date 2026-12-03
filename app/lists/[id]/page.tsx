@@ -4,7 +4,9 @@ import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { AddItemsForm, ResearchButton, WebhookPanel } from '../../forms';
-import { get_items, get_list } from '@/lib/data';
+import { Empty, Loading, StatusCounts, StatusPill } from '../../ui';
+import { get_items, get_list, type Item } from '@/lib/data';
+import { count_by_status } from '@/lib/lists';
 import { console_session_url } from '@/lib/research-session';
 import { require_user } from '@/lib/session';
 import { curl_example, request_origin, webhook_url } from '@/lib/webhook';
@@ -12,10 +14,10 @@ import { curl_example, request_origin, webhook_url } from '@/lib/webhook';
 export default function ListPage({ params }: PageProps<'/lists/[id]'>) {
     return (
         <main>
-            <p>
-                <Link href="/">← Lists</Link>
-            </p>
-            <Suspense fallback={<p className="muted">Loading the list…</p>}>
+            <Link href="/" className="crumb">
+                ← Lists
+            </Link>
+            <Suspense fallback={<Loading label="Loading the list…" kind="rows" />}>
                 <ListView params={params} />
             </Suspense>
         </main>
@@ -34,77 +36,106 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     const origin = request_origin(await headers());
     return (
         <>
-            <h1>{list.name}</h1>
-            <h2>Brief</h2>
-            <p className="pre">{list.brief}</p>
-            {list.fields.length > 0 && (
-                <>
-                    <h2>Fields</h2>
-                    <ul>
-                        {list.fields.map(f => (
-                            <li key={f.name}>
-                                <strong>{f.name}</strong> <span className="muted">({f.type})</span>
-                                {f.description && <> {f.description}</>}
-                            </li>
-                        ))}
-                    </ul>
-                </>
-            )}
-            <h2>Add items</h2>
-            <AddItemsForm list_id={list.id} />
-            <h2>Add items from anywhere</h2>
-            <WebhookPanel
-                list_id={list.id}
-                url={list.webhook_token ? webhook_url(origin, list.id, list.webhook_token) : null}
-                curl={list.webhook_token ? curl_example(origin, list.id, list.webhook_token) : null}
-            />
-            <h2>Items ({items.length})</h2>
-            {waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />}
-            {items.length === 0 ? (
-                <p className="muted">No items yet.</p>
-            ) : (
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Item</th>
-                            <th>Status</th>
-                            <th>Summary</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {items.map(item => (
-                            <tr key={item.id}>
-                                <td>
-                                    <Link href={`/items/${encodeURIComponent(item.id)}`}>{item.input}</Link>
-                                </td>
-                                <td>
-                                    <span className={`status status-${item.status}`}>{item.status}</span>
-                                </td>
-                                <td className="muted">
-                                    {item.status === 'failed' ? (
-                                        <>
-                                            {item.error || 'The research failed.'}
-                                            {item.session_id && (
-                                                <>
-                                                    {' '}
-                                                    <a
-                                                        href={console_session_url(item.session_id)}
-                                                        rel="noopener noreferrer"
-                                                    >
-                                                        The session in the Console
-                                                    </a>
-                                                </>
-                                            )}
-                                        </>
-                                    ) : (
-                                        item.summary || '–'
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
+            <div className="page-head">
+                <div>
+                    <h1>{list.name}</h1>
+                    {items.length > 0 && (
+                        <StatusCounts counts={count_by_status(items)} total={items.length} />
+                    )}
+                </div>
+            </div>
+
+            <section className="card" aria-labelledby="brief-heading">
+                <h2 id="brief-heading">What to find out</h2>
+                <p className="brief-text">{list.brief}</p>
+                {list.fields.length > 0 && (
+                    <>
+                        <h3 className="section-label">Fields</h3>
+                        <ul className="chips">
+                            {list.fields.map(f => (
+                                <li key={f.name} className="chip" title={f.description || undefined}>
+                                    <strong>{f.name}</strong>
+                                    <span className="faint">{f.type}</span>
+                                    {f.description && <span className="muted">{f.description}</span>}
+                                </li>
+                            ))}
+                        </ul>
+                    </>
+                )}
+            </section>
+
+            <section className="section" aria-labelledby="items-heading">
+                <div className="section-head">
+                    <h2 id="items-heading">
+                        Items<span className="count">{items.length}</span>
+                    </h2>
+                </div>
+                {waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />}
+                {items.length === 0 ? (
+                    <Empty title="No items yet">
+                        Add some below, one per line, or send them to the list&apos;s webhook URL.
+                    </Empty>
+                ) : (
+                    <ItemRows items={items} />
+                )}
+            </section>
+
+            <div className="section grid-2">
+                <section className="card" aria-labelledby="add-heading">
+                    <h2 id="add-heading">Add items</h2>
+                    <p className="card-sub">New items wait until you start the research.</p>
+                    <AddItemsForm list_id={list.id} />
+                </section>
+                <section className="card" aria-labelledby="webhook-heading">
+                    <h2 id="webhook-heading">Add items from anywhere</h2>
+                    <p className="card-sub">A secret URL that adds items to this list.</p>
+                    <WebhookPanel
+                        list_id={list.id}
+                        url={list.webhook_token ? webhook_url(origin, list.id, list.webhook_token) : null}
+                        curl={list.webhook_token ? curl_example(origin, list.id, list.webhook_token) : null}
+                    />
+                </section>
+            </div>
         </>
+    );
+}
+
+function ItemRows({ items }: { items: Item[] }) {
+    return (
+        <ul className="rows">
+            <li className="row rows-head" aria-hidden="true">
+                <span>Item</span>
+                <span>Status</span>
+                <span>Summary</span>
+            </li>
+            {items.map(item => (
+                <li key={item.id} className="row">
+                    <Link href={`/items/${encodeURIComponent(item.id)}`} className="row-title">
+                        {item.input}
+                    </Link>
+                    <span>
+                        <StatusPill status={item.status} />
+                    </span>
+                    {item.status === 'failed' ? (
+                        <span className="row-summary is-error">
+                            {item.error || 'The research failed.'}
+                            {item.session_id && (
+                                <>
+                                    {' '}
+                                    <a href={console_session_url(item.session_id)} rel="noopener noreferrer">
+                                        The session in the Console
+                                    </a>
+                                </>
+                            )}
+                        </span>
+                    ) : (
+                        <span className="row-summary">
+                            {item.summary ||
+                                (item.status === 'researching' ? 'Being researched…' : 'Not researched yet.')}
+                        </span>
+                    )}
+                </li>
+            ))}
+        </ul>
     );
 }
