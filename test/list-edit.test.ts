@@ -3,6 +3,7 @@ import { test } from 'node:test';
 // `server-only` resolves to its empty module here (the test script runs with react-server)
 import { field_lines, parse_field_lines, parse_fields } from '../lib/fields.ts';
 import type { InvokeDB, QueryOptions, Row } from '../lib/invokedb.ts';
+import { mapping_lines, parse_mapping_json, validate_source_form } from '../lib/invokedb-source.ts';
 import { edit_list } from '../lib/list-edit.ts';
 import { MAX_BRIEF, MAX_NAME, validate_list_form } from '../lib/lists.ts';
 
@@ -149,6 +150,75 @@ test('a database error is thrown for the action to report', async () => {
         throw new Error('HTTP 500');
     };
     await assert.rejects(edit_list(L1, 'alice', form, db), /HTTP 500/);
+});
+
+/** Alice's list, watching an InvokeDB table that writes both fields back. */
+function watched_db() {
+    const db = fake_db();
+    Object.assign(db.tables.docket_lists[0], {
+        invokedb_table: 'leads',
+        invokedb_input_columns: JSON.stringify(['company']),
+        invokedb_answer_columns: JSON.stringify({ employees: 'Head count', website: 'Site' }),
+        invokedb_key: 'enc-key',
+        invokedb_secret: 'enc-secret'
+    });
+    return db;
+}
+
+test('taking away a field written back to InvokeDB drops it from the mapping and says so', async () => {
+    const db = watched_db();
+    // "website" is taken away
+    const result = await edit_list(L1, 'alice', form, db);
+    assert.ok(result.ok);
+    assert.deepEqual(result.dropped_answer_columns, ['website']);
+    // One write, with the fields and the trimmed mapping together
+    assert.deepEqual(
+        db.writes.map(w => [w.op, w.table]),
+        [['update', 'docket_lists']]
+    );
+    const row = db.tables.docket_lists[0];
+    assert.deepEqual(parse_mapping_json(row.invokedb_answer_columns), { employees: 'Head count' });
+    // The rest of the settings stay
+    assert.equal(row.invokedb_table, 'leads');
+    assert.equal(row.invokedb_key, 'enc-key');
+    assert.equal(row.invokedb_secret, 'enc-secret');
+    // The panel, filled from what's saved, saves again
+    const again = validate_source_form(
+        {
+            table: row.invokedb_table,
+            input_columns: 'company',
+            answer_columns: mapping_lines(parse_mapping_json(row.invokedb_answer_columns))
+        },
+        result.value.fields,
+        { key: true, secret: true }
+    );
+    assert.ok(again.ok, again.ok ? '' : again.errors.join(' '));
+});
+
+test('a mapped field renamed only in case keeps its column, under the new spelling', async () => {
+    const db = watched_db();
+    const result = await edit_list(L1, 'alice', { ...form, fields: 'Employees | number\nWebsite | url' }, db);
+    assert.ok(result.ok);
+    assert.deepEqual(result.dropped_answer_columns, []);
+    assert.deepEqual(parse_mapping_json(db.tables.docket_lists[0].invokedb_answer_columns), {
+        Employees: 'Head count',
+        Website: 'Site'
+    });
+});
+
+test("the mapping isn't written when no mapped field changes, nor on a list that watches nothing", async () => {
+    const watched = watched_db();
+    const keep = { ...form, fields: 'employees | number\nwebsite | url\nfounded | date' };
+    const result = await edit_list(L1, 'alice', keep, watched);
+    assert.ok(result.ok);
+    assert.deepEqual(result.dropped_answer_columns, []);
+    assert.equal('invokedb_answer_columns' in (watched.writes[0].rows as Row[])[0], false);
+
+    const plain = fake_db();
+    const plain_result = await edit_list(L1, 'alice', form, plain);
+    assert.ok(plain_result.ok);
+    assert.deepEqual(plain_result.dropped_answer_columns, []);
+    assert.equal('invokedb_answer_columns' in (plain.writes[0].rows as Row[])[0], false);
 });
 
 test('field_lines gives back the lines the form parses into the same fields', () => {

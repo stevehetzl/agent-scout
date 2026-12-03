@@ -247,10 +247,18 @@ export async function create_list(
 export async function update_list(
     list: Pick<List, 'id'>,
     input: ListInput,
-    client: InvokeDB = db()
+    client: InvokeDB = db(),
+    /** The watched table's new field → column mapping, saved with the fields; omitted keeps it. */
+    answer_columns?: Record<string, string>
 ): Promise<void> {
     await client.update(TABLE.lists, [
-        { _id: list.id, name: input.name, brief: input.brief, fields: JSON.stringify(input.fields) }
+        {
+            _id: list.id,
+            name: input.name,
+            brief: input.brief,
+            fields: JSON.stringify(input.fields),
+            ...(answer_columns ? { invokedb_answer_columns: JSON.stringify(answer_columns) } : {})
+        }
     ]);
 }
 

@@ -69,6 +69,26 @@ export function mapping_lines(mapping: Record<string, string>): string {
         .join('\n');
 }
 
+/**
+ * The mapping kept when a list's fields change: an entry whose field is still on the list stays,
+ * under the field's current spelling (names match case-insensitively, as in validate_source_form);
+ * the others are dropped and their field names returned, so the settings stay saveable.
+ */
+export function reconcile_answer_columns(
+    mapping: Record<string, string>,
+    fields: Pick<Field, 'name'>[]
+): { answer_columns: Record<string, string>; dropped: string[] } {
+    const by_name = new Map(fields.map(f => [f.name.toLowerCase(), f.name]));
+    const answer_columns: Record<string, string> = {};
+    const dropped: string[] = [];
+    for (const [field, column] of Object.entries(mapping)) {
+        const current = by_name.get(field.toLowerCase());
+        if (current && !(current in answer_columns)) answer_columns[current] = column;
+        else dropped.push(field);
+    }
+    return { answer_columns, dropped };
+}
+
 // ---------- The settings form ----------
 
 export type SourceForm = {

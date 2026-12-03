@@ -206,7 +206,8 @@ export async function dismiss_suggestions_action(list_id: string, discovery_id: 
 /**
  * Changes a list's name, brief and fields, with the same checks as making one. Only its owner can:
  * another user's list reads as missing. Items researched from now on use the new brief and fields;
- * those already done keep their findings, and answers to a field taken away stay saved.
+ * those already done keep their findings, and answers to a field taken away stay saved. A field
+ * taken away is dropped from the watched InvokeDB table's answer mapping, and the message says so.
  */
 export async function update_list_action(
     list_id: string,
@@ -225,9 +226,14 @@ export async function update_list_action(
     }
     if (!result.ok) return { errors: result.errors, values };
     refresh();
+    const dropped = result.dropped_answer_columns;
     return {
         errors: [],
-        message: 'Saved. Items researched from now on use these.',
+        message:
+            'Saved. Items researched from now on use these.' +
+            (dropped.length
+                ? ` No longer written back to InvokeDB: ${dropped.map(f => `"${f}"`).join(', ')} (taken away from the fields).`
+                : ''),
         values: { ...result.value, fields: field_lines(result.value.fields) }
     };
 }
