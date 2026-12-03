@@ -161,17 +161,17 @@ test('the schema has the tables the app uses', () => {
         assert.equal(new Set(columns).size, columns.length, `${t.name} has a duplicate column`);
         assert.ok(columns.includes('created_at'));
     }
-    const items = TABLES.find(t => t.name === 'scout_items');
+    const items = TABLES.find(t => t.name === 'docket_items');
     assert.equal(items?.columns.find(c => c.name === 'cost_usd')?.type, 'number');
-    const lists = TABLES.find(t => t.name === 'scout_lists');
+    const lists = TABLES.find(t => t.name === 'docket_lists');
     assert.equal(lists?.columns.find(c => c.name === 'user_id')?.type, 'string');
     assert.equal(lists?.columns.find(c => c.name === 'webhook_token')?.type, 'string');
-    const requests = TABLES.find(t => t.name === 'scout_webhook_requests');
+    const requests = TABLES.find(t => t.name === 'docket_webhook_requests');
     assert.deepEqual(
         requests?.columns.map(c => `${c.name}:${c.type}`),
         ['list_id:string', 'key:string', 'claim:string', 'status:number', 'response:string', 'created_at:date']
     );
-    const users = TABLES.find(t => t.name === 'scout_users');
+    const users = TABLES.find(t => t.name === 'docket_users');
     assert.deepEqual(
         users?.columns.map(c => `${c.name}:${c.type}`),
         ['github_id:number', 'login:string', 'created_at:date']

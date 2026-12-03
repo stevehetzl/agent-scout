@@ -1,5 +1,5 @@
 // A list's named fields: what to find out about each item, with a type. Stored as JSON text in
-// scout_lists.fields. Pure logic, no network.
+// docket_lists.fields. Pure logic, no network.
 
 export const FIELD_TYPES = ['text', 'number', 'boolean', 'date', 'url'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];

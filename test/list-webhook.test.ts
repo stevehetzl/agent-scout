@@ -38,12 +38,12 @@ const NOW = Date.now();
 
 function setup(items: Row[] = []) {
     return fake_db({
-        scout_lists: [
+        docket_lists: [
             { _id: 'L1', user_id: 'alice', name: 'Leads', brief: 'b', webhook_token: TOKEN },
             { _id: 'L2', user_id: 'bob', name: 'No URL', brief: 'b' }
         ],
-        scout_items: items,
-        scout_webhook_requests: []
+        docket_items: items,
+        docket_webhook_requests: []
     });
 }
 
@@ -55,7 +55,7 @@ function post(
     options: { list?: string; token?: string | null; query?: boolean; headers?: Record<string, string> } = {}
 ) {
     const { list = 'L1', token = TOKEN, query = false, headers = {} } = options;
-    const url = new URL(`https://scout.test/api/lists/${list}/items`);
+    const url = new URL(`https://docket.test/api/lists/${list}/items`);
     const h: Record<string, string> = { 'content-type': 'application/json', ...headers };
     if (token !== null) {
         if (query) url.searchParams.set('token', token);
@@ -69,7 +69,7 @@ function post(
 }
 
 const items_of = (db: ReturnType<typeof fake_db>, list = 'L1') =>
-    db.tables.scout_items.filter(i => i.list_id === list);
+    db.tables.docket_items.filter(i => i.list_id === list);
 
 test('a POST with the token adds the items as new', async () => {
     const db = setup();
@@ -106,13 +106,13 @@ test('a wrong, missing or unknown-list token is 401 and the same answer every ti
         assert.equal(res.status, 401);
         assert.deepEqual(res.body, answers[0].body);
     }
-    assert.equal(db.tables.scout_items.length, 0);
+    assert.equal(db.tables.docket_items.length, 0);
 });
 
 test('a list id the database refuses is 401 too, not an error', async () => {
     const db = setup();
     db.query_all = async () => {
-        throw new InvokeDBError('query scout_lists: HTTP 400 bad id', { status: 400 });
+        throw new InvokeDBError('query docket_lists: HTTP 400 bad id', { status: 400 });
     };
     const res = await handle_list_webhook(post({ input: 'a' }), '!!', deps(db));
     assert.equal(res.status, 401);
@@ -121,7 +121,7 @@ test('a list id the database refuses is 401 too, not an error', async () => {
 test('the database being down is 503, not 401', async () => {
     const db = setup();
     db.query_all = async () => {
-        throw new InvokeDBError('query scout_lists: HTTP 502', { status: 502 });
+        throw new InvokeDBError('query docket_lists: HTTP 502', { status: 502 });
     };
     const res = await handle_list_webhook(post({ input: 'a' }), 'L1', deps(db));
     assert.equal(res.status, 503);
@@ -132,7 +132,7 @@ test('a body past 64 KB is 413 and adds nothing', async () => {
     const big = JSON.stringify({ input: 'x'.repeat(64 * 1024) });
     const res = await handle_list_webhook(post(big), 'L1', deps(db));
     assert.equal(res.status, 413);
-    assert.equal(db.tables.scout_items.length, 0);
+    assert.equal(db.tables.docket_items.length, 0);
 });
 
 test('a bad body is 400 and adds nothing', async () => {
@@ -150,7 +150,7 @@ test('a bad body is 400 and adds nothing', async () => {
         assert.equal(res.status, 400, JSON.stringify(body));
         assert.equal(typeof res.body.error, 'string');
     }
-    assert.equal(db.tables.scout_items.length, 0);
+    assert.equal(db.tables.docket_items.length, 0);
 });
 
 test('past 100 items in the last hour is 429 with Retry-After', async () => {
@@ -192,7 +192,7 @@ test('a repeated Idempotency-Key returns the first response and adds nothing', a
 
 test("a key is per list, and one older than 24 hours doesn't count", async () => {
     const db = setup();
-    db.tables.scout_webhook_requests.push(
+    db.tables.docket_webhook_requests.push(
         {
             _id: 'W1',
             list_id: 'L1',
@@ -225,7 +225,7 @@ test("a key is per list, and one older than 24 hours doesn't count", async () =>
 
 test('a key whose first request is still being handled is 409 and adds nothing', async () => {
     const db = setup();
-    db.tables.scout_webhook_requests.push({
+    db.tables.docket_webhook_requests.push({
         _id: 'W1',
         list_id: 'L1',
         key: 'k',
@@ -260,7 +260,7 @@ test('two requests with the same key at the same time never add the items twice'
         );
     }
     // Only a claim that went on is kept, so trying again with the key adds the items once
-    assert.equal(db.tables.scout_webhook_requests.length, added.length);
+    assert.equal(db.tables.docket_webhook_requests.length, added.length);
     const again = await handle_list_webhook(post({ items: ['a', 'b'] }, { headers }), 'L1', deps(db));
     assert.equal(again.status, 201);
     assert.equal(items_of(db).length, 2);
@@ -275,7 +275,7 @@ test("a claim saved late, with an earlier clock, doesn't add the items again", a
     let b_waiting = false;
     const b_may_insert = new Promise<void>(resolve => (release_b = resolve));
     db.insert = async (table, rows) => {
-        if (table === 'scout_webhook_requests' && rows[0]?.claim === 'B') {
+        if (table === 'docket_webhook_requests' && rows[0]?.claim === 'B') {
             b_waiting = true;
             await b_may_insert;
         }
@@ -302,7 +302,7 @@ test("a claim saved late, with an earlier clock, doesn't add the items again", a
     assert.equal(b_res.headers?.['idempotent-replayed'], 'true');
     assert.equal(items_of(db).length, 1);
     assert.deepEqual(
-        db.tables.scout_webhook_requests.map(r => r.claim),
+        db.tables.docket_webhook_requests.map(r => r.claim),
         ['A']
     );
 });
@@ -312,15 +312,15 @@ test('a failed save that added nothing frees the key for a retry', async () => {
     const insert = db.insert;
     let fail = true;
     db.insert = async (table, rows) => {
-        if (table === 'scout_items' && fail) {
-            throw new InvokeDBError('create scout_items: HTTP 400', { status: 400, saved: 0 });
+        if (table === 'docket_items' && fail) {
+            throw new InvokeDBError('create docket_items: HTTP 400', { status: 400, saved: 0 });
         }
         return insert(table, rows);
     };
     const headers = { 'idempotency-key': 'retry-me' };
     const res = await handle_list_webhook(post({ input: 'a' }, { headers }), 'L1', deps(db));
     assert.equal(res.status, 503);
-    assert.equal(db.tables.scout_webhook_requests.length, 0);
+    assert.equal(db.tables.docket_webhook_requests.length, 0);
     fail = false;
     const again = await handle_list_webhook(post({ input: 'a' }, { headers }), 'L1', deps(db));
     assert.equal(again.status, 201);
@@ -331,8 +331,8 @@ test('a save the database may have made keeps its answer under the key', async (
     const db = setup();
     const insert = db.insert;
     db.insert = async (table, rows) => {
-        if (table === 'scout_items') {
-            throw new InvokeDBError('create scout_items: HTTP 502', { status: 502, saved: 0, unsure: true });
+        if (table === 'docket_items') {
+            throw new InvokeDBError('create docket_items: HTTP 502', { status: 502, saved: 0, unsure: true });
         }
         return insert(table, rows);
     };

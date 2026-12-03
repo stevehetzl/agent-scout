@@ -5,7 +5,7 @@
 //   node scripts/setup-agent.mjs --dry-run   # print what it would send, call nothing
 //   node scripts/setup-agent.mjs             # create or update
 //
-// Reads ANTHROPIC_API_KEY, SCOUT_AGENT_ID and SCOUT_ENVIRONMENT_ID from .env.local (or the
+// Reads ANTHROPIC_API_KEY, DOCKET_AGENT_ID and DOCKET_ENVIRONMENT_ID from .env.local (or the
 // environment). With no ids it creates the agent and the environment and prints their ids; with
 // ids it updates them (the agent gets a new version).
 
@@ -17,8 +17,8 @@ const dryRun = process.argv.includes('--dry-run');
 
 if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
-const agentId = process.env.SCOUT_AGENT_ID?.trim() || undefined;
-const environmentId = process.env.SCOUT_ENVIRONMENT_ID?.trim() || undefined;
+const agentId = process.env.DOCKET_AGENT_ID?.trim() || undefined;
+const environmentId = process.env.DOCKET_ENVIRONMENT_ID?.trim() || undefined;
 const agent = researchAgentDefinition();
 const environment = researchEnvironmentDefinition();
 
@@ -52,8 +52,8 @@ try {
             if (error?.errorCode === 'environment_update_disabled') {
                 console.error(
                     `Environment ${environmentId} can't be updated (updates are turned off for this organization).\n` +
-                        'Create a new one instead: remove SCOUT_ENVIRONMENT_ID from .env.local, run this script\n' +
-                        'again, and put the new SCOUT_ENVIRONMENT_ID it prints in .env.local and in Vercel.'
+                        'Create a new one instead: remove DOCKET_ENVIRONMENT_ID from .env.local, run this script\n' +
+                        'again, and put the new DOCKET_ENVIRONMENT_ID it prints in .env.local and in Vercel.'
                 );
                 process.exit(1);
             }
@@ -65,8 +65,8 @@ try {
             console.error(
                 `Environment ${envResult.id} still has ${networking ?? 'unknown'} networking, not ` +
                     `${environment.config.networking.type}: web search and web fetch may find nothing.\n` +
-                    'Create a new one: remove SCOUT_ENVIRONMENT_ID from .env.local, run this script again, and put\n' +
-                    'the new SCOUT_ENVIRONMENT_ID it prints in .env.local and in Vercel.'
+                    'Create a new one: remove DOCKET_ENVIRONMENT_ID from .env.local, run this script again, and put\n' +
+                    'the new DOCKET_ENVIRONMENT_ID it prints in .env.local and in Vercel.'
             );
             process.exit(1);
         }
@@ -87,8 +87,8 @@ try {
 
     if (!agentId || !environmentId) {
         console.log('\nPut these in .env.local and in the Vercel project settings:\n');
-        console.log(`SCOUT_AGENT_ID=${agentResult.id}`);
-        console.log(`SCOUT_ENVIRONMENT_ID=${envResult.id}`);
+        console.log(`DOCKET_AGENT_ID=${agentResult.id}`);
+        console.log(`DOCKET_ENVIRONMENT_ID=${envResult.id}`);
     }
 } catch (error) {
     // The SDK's errors carry the status and message, never the key.

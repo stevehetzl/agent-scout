@@ -6,14 +6,14 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 export const SESSION_DAYS = 7;
 const MIN_SECRET = 32;
 
-/** What the session cookie holds: the scout_users row's id and the GitHub login. */
+/** What the session cookie holds: the docket_users row's id and the GitHub login. */
 export type SessionUser = { id: string; login: string };
 type Payload = SessionUser & { exp: number };
 
 /** The session secret, checked: at least 32 characters, else an error (never the secret itself). */
 export function session_secret(value: string | undefined): string {
     if (!value || value.length < MIN_SECRET) {
-        throw new Error(`SCOUT_SESSION_SECRET is not set or shorter than ${MIN_SECRET} characters`);
+        throw new Error(`DOCKET_SESSION_SECRET is not set or shorter than ${MIN_SECRET} characters`);
     }
     return value;
 }
@@ -68,7 +68,7 @@ export function new_state(): string {
 }
 
 /**
- * SCOUT_ALLOWED_LOGINS (comma-separated GitHub logins) as a set of lowercase logins. Empty or
+ * DOCKET_ALLOWED_LOGINS (comma-separated GitHub logins) as a set of lowercase logins. Empty or
  * unset means nobody, so a fresh deploy is closed.
  */
 export function allowed_logins(value: string | undefined): Set<string> {

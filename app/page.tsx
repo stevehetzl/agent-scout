@@ -10,7 +10,7 @@ import { require_user } from '@/lib/session';
 export default function Home() {
     return (
         <main>
-            <h1>agent-scout</h1>
+            <h1>Docket</h1>
             <p className="muted">{TAGLINE}</p>
             <Suspense fallback={<p className="muted">Loading your lists…</p>}>
                 <YourLists />

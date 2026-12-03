@@ -1,4 +1,4 @@
-# agent-scout
+# Docket
 
 **AI research on autopilot: give it a list of things to research, and it brings back the findings.**
 
@@ -23,8 +23,8 @@ Checks: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
 ## Set up the database tables
 
-The app keeps its lists, items, findings and users in InvokeDB (tables `scout_lists`,
-`scout_items`, `scout_findings`, `scout_users`, `scout_webhook_requests`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
+The app keeps its lists, items, findings and users in InvokeDB (tables `docket_lists`,
+`docket_items`, `docket_findings`, `docket_users`, `docket_webhook_requests`, defined in [lib/schema.ts](lib/schema.ts)). Make them once, and again after
 the schema gains a column, with a read-write `INVOKEDB_API_KEY` in `.env.local`:
 
 ```sh
@@ -48,25 +48,25 @@ nothing. Lists made before the URL existed get one with "Make a webhook URL" on 
 ## Set up sign-in
 
 People sign in with GitHub, and each list belongs to the user who made it: nobody else can see
-or change it. Only the GitHub logins in `SCOUT_ALLOWED_LOGINS` get in; anyone else sees "not
+or change it. Only the GitHub logins in `DOCKET_ALLOWED_LOGINS` get in; anyone else sees "not
 invited yet". It is empty by default, so a fresh deploy lets nobody in.
 
 1. Create a GitHub OAuth app: GitHub → Settings → Developer settings → OAuth Apps → New OAuth
    App (https://github.com/settings/developers).
-   - Homepage URL: the app's URL, e.g. `https://agent-scout.example.com`.
+   - Homepage URL: the app's URL, e.g. `https://docket.example.com`.
    - Authorization callback URL: the app's URL + `/auth/callback`, e.g.
-     `https://agent-scout.example.com/auth/callback`. For local development make a second OAuth
+     `https://docket.example.com/auth/callback`. For local development make a second OAuth
      app with `http://localhost:3000/auth/callback`.
 2. Put its Client ID in `GITHUB_CLIENT_ID` and a new client secret in `GITHUB_CLIENT_SECRET`.
-3. Set `SCOUT_SESSION_SECRET` to a random string of 32 characters or more
+3. Set `DOCKET_SESSION_SECRET` to a random string of 32 characters or more
    (`openssl rand -base64 32`). It signs the session cookie; changing it signs everyone out.
-4. Set `SCOUT_ALLOWED_LOGINS` to the GitHub logins allowed in, comma-separated. Taking a login off
+4. Set `DOCKET_ALLOWED_LOGINS` to the GitHub logins allowed in, comma-separated. Taking a login off
    shuts it out on its next request.
 
 The app asks GitHub for no scopes (the public profile only) and doesn't keep GitHub's token: it
-stores the user's GitHub id and login in `scout_users`, and keeps them signed in for 7 days with
+stores the user's GitHub id and login in `docket_users`, and keeps them signed in for 7 days with
 a signed, http-only, `SameSite=Lax` cookie. Lists made before sign-in existed have no owner, so
-nobody sees them; to keep one, set its `user_id` in InvokeDB to the owner's `scout_users` `_id`.
+nobody sees them; to keep one, set its `user_id` in InvokeDB to the owner's `docket_users` `_id`.
 
 ## Set up the research agent
 
@@ -79,7 +79,7 @@ npm run setup-agent -- --dry-run   # print what it would send; calls nothing
 npm run setup-agent                # create or update (needs ANTHROPIC_API_KEY in .env.local)
 ```
 
-The first run (no `SCOUT_AGENT_ID` / `SCOUT_ENVIRONMENT_ID`) creates the agent and the
+The first run (no `DOCKET_AGENT_ID` / `DOCKET_ENVIRONMENT_ID`) creates the agent and the
 environment and prints their ids: put them in `.env.local` and in the Vercel project's
 environment variables. Later runs update both to the current definition (the agent gets a new
 version). Run it again after changing `lib/research-agent.ts` or `lib/findings.ts`. CI never
@@ -89,16 +89,16 @@ runs it.
 
 Adding items to a list starts a research session for each new one (at most 10 per request; the
 rest stay `new` and the list page's **Research** button starts the next 10). Each session has a
-budget of `SCOUT_ITEM_BUDGET_USD` dollars at list price (default 1.00), and no session starts once
+budget of `DOCKET_ITEM_BUDGET_USD` dollars at list price (default 1.00), and no session starts once
 this month's research (the costs of finished items plus a full budget for each one still running)
-would pass `SCOUT_MONTHLY_CAP_USD` (default 50). The app returns at once:
+would pass `DOCKET_MONTHLY_CAP_USD` (default 50). The app returns at once:
 Anthropic's webhook says when a session is done, and the app saves the summary, the answers and
 the findings (`done`), or the reason it didn't work (`failed`, with a link to the session in the
 Console).
 
 Register the webhook once per deployment:
 
-1. In the Console, **Manage → Webhooks → Add endpoint**, in the agent-scout workspace.
+1. In the Console, **Manage → Webhooks → Add endpoint**, in the Docket workspace.
 2. URL: `https://<host>/api/anthropic/webhook`.
 3. Event: `session.status_idled` (add `session.status_terminated` too, so a session that ends
    with an error marks its item `failed` rather than leaving it `researching`).

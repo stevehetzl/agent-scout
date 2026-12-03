@@ -258,7 +258,7 @@ export async function get_findings(
 }
 
 /**
- * The scout_users row for a GitHub user, made on their first sign-in; its `_id`. The login is
+ * The docket_users row for a GitHub user, made on their first sign-in; its `_id`. The login is
  * updated when it changed on GitHub. If two first sign-ins raced and made two rows, the oldest wins.
  */
 export async function upsert_user(
@@ -457,7 +457,7 @@ export async function get_item_times(
     return rows.filter(row => row.list_id === list.id).map(row => str(row.created_at));
 }
 
-/** A request to a list's webhook with an Idempotency-Key (see scout_webhook_requests). */
+/** A request to a list's webhook with an Idempotency-Key (see docket_webhook_requests). */
 export type WebhookRequest = {
     id: string;
     claim: string;

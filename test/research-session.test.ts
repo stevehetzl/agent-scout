@@ -84,7 +84,7 @@ test('the budget is in cents, from dollars, 1.00 by default', () => {
 
 test('a budget that is not a positive amount throws', () => {
     for (const bad of ['0', '-1', 'abc', '0.001', 'Infinity']) {
-        assert.throws(() => session_budget(bad), /SCOUT_ITEM_BUDGET_USD/, bad);
+        assert.throws(() => session_budget(bad), /DOCKET_ITEM_BUDGET_USD/, bad);
     }
 });
 
@@ -155,7 +155,7 @@ test('the monthly cap is in dollars, 50 by default, and must be positive', () =>
     assert.equal(monthly_cap_usd(' '), 50);
     assert.equal(monthly_cap_usd('12.5'), 12.5);
     for (const bad of ['0', '-1', 'lots', 'NaN']) {
-        assert.throws(() => monthly_cap_usd(bad), /SCOUT_MONTHLY_CAP_USD/);
+        assert.throws(() => monthly_cap_usd(bad), /DOCKET_MONTHLY_CAP_USD/);
     }
 });
 

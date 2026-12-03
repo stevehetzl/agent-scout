@@ -101,7 +101,7 @@ async function claim(item_id: string, db: InvokeDB): Promise<Item | null> {
 }
 
 /**
- * Starts researching one item of `list`: a session on SCOUT_AGENT_ID / SCOUT_ENVIRONMENT_ID with a
+ * Starts researching one item of `list`: a session on DOCKET_AGENT_ID / DOCKET_ENVIRONMENT_ID with a
  * budget, the item's id in its metadata and one user message (the item text delimited, as data).
  * The item is claimed (`researching`) before the session is made, so a second request doesn't
  * start it too; if the session can't be made it goes back to `new` with the reason. True if
@@ -113,13 +113,13 @@ export async function start_research(
     given: ResearchDeps = {}
 ): Promise<boolean> {
     const { client, db, env } = deps(given);
-    const agent = env.SCOUT_AGENT_ID?.trim();
-    const environment_id = env.SCOUT_ENVIRONMENT_ID?.trim();
+    const agent = env.DOCKET_AGENT_ID?.trim();
+    const environment_id = env.DOCKET_ENVIRONMENT_ID?.trim();
     if (!agent || !environment_id) {
-        console.error('research: SCOUT_AGENT_ID or SCOUT_ENVIRONMENT_ID is not set');
+        console.error('research: DOCKET_AGENT_ID or DOCKET_ENVIRONMENT_ID is not set');
         return false;
     }
-    const budget = session_budget(env.SCOUT_ITEM_BUDGET_USD);
+    const budget = session_budget(env.DOCKET_ITEM_BUDGET_USD);
 
     const claimed = await claim(item.id, db);
     if (!claimed) return false; // another request has it
@@ -158,7 +158,7 @@ export async function start_research(
 
 /**
  * Starts the next of a list's `new` items, oldest first, at most MAX_STARTS_PER_REQUEST, and only
- * as many as fit under the monthly cap (SCOUT_MONTHLY_CAP_USD): this month's costs plus a full
+ * as many as fit under the monthly cap (DOCKET_MONTHLY_CAP_USD): this month's costs plus a full
  * budget for every session still running and every one about to start. Returns how many started,
  * how many are still waiting after them, and whether the cap held any back.
  */
@@ -167,8 +167,8 @@ export async function start_next_batch(
     given: ResearchDeps = {}
 ): Promise<{ started: number; waiting: number; capped: boolean }> {
     const d = deps(given);
-    const per_item = budget_usd(session_budget(d.env.SCOUT_ITEM_BUDGET_USD));
-    const cap = monthly_cap_usd(d.env.SCOUT_MONTHLY_CAP_USD);
+    const per_item = budget_usd(session_budget(d.env.DOCKET_ITEM_BUDGET_USD));
+    const cap = monthly_cap_usd(d.env.DOCKET_MONTHLY_CAP_USD);
     const batch = await get_new_items(list, MAX_STARTS_PER_REQUEST + 1, d.db);
     const wanted = Math.min(batch.length, MAX_STARTS_PER_REQUEST);
     const spent = month_spend_usd(await get_spend_rows(d.db), per_item, new Date());

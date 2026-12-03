@@ -4,7 +4,7 @@ import { TAGLINE } from '@/lib/product';
 export default function SignInPage({ searchParams }: PageProps<'/signin'>) {
     return (
         <main>
-            <h1>agent-scout</h1>
+            <h1>Docket</h1>
             <p className="muted">{TAGLINE}</p>
             <Suspense>
                 <Failed searchParams={searchParams} />

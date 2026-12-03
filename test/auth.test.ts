@@ -58,8 +58,8 @@ test('a correctly signed payload without a user is refused', () => {
 });
 
 test('the session secret must be set and at least 32 characters', () => {
-    assert.throws(() => session_secret(undefined), /SCOUT_SESSION_SECRET/);
-    assert.throws(() => session_secret('short'), /SCOUT_SESSION_SECRET/);
+    assert.throws(() => session_secret(undefined), /DOCKET_SESSION_SECRET/);
+    assert.throws(() => session_secret('short'), /DOCKET_SESSION_SECRET/);
     assert.equal(session_secret(SECRET), SECRET);
     // The error never repeats the secret
     assert.throws(() => session_secret('short-secret-value'), (e: Error) => !e.message.includes('short-secret-value'));

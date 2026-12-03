@@ -1,4 +1,4 @@
-# agent-scout: the plan
+# Docket: the plan
 
 **AI research on autopilot: give it a list of things to research, and it brings back the findings.**
 
@@ -53,7 +53,7 @@ evals in agent-console that check findings against their sources.
 
 ## Accounts the owner sets up
 
-- An Anthropic Console workspace for agent-scout with its own API key and a monthly spend
+- An Anthropic Console workspace for Docket with its own API key and a monthly spend
   limit, and the webhook endpoint in Console → Manage → Webhooks.
 - An InvokeDB API key for the app's tables.
 - The Vercel project (Hobby, "Continue with GitHub"), with the variables in `.env.example`.

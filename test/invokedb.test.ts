@@ -39,7 +39,7 @@ test('query_all reads every page by cursor', async () => {
         json({ data: [{ _id: 'a' }, { _id: 'b' }], next_cursor: 'c2' }),
         json({ data: [{ _id: 'c' }], next_cursor: null })
     ]);
-    const rows = await client(fetch).query_all('scout_items', {
+    const rows = await client(fetch).query_all('docket_items', {
         filters: [{ column: 'list_id', op: 'eq', value: 'L1' }]
     });
     assert.deepEqual(
@@ -47,7 +47,7 @@ test('query_all reads every page by cursor', async () => {
         ['a', 'b', 'c']
     );
     assert.equal(calls.length, 2);
-    assert.equal(calls[0].url, 'https://db.example/api/v1/query?table=scout_items');
+    assert.equal(calls[0].url, 'https://db.example/api/v1/query?table=docket_items');
     assert.equal(calls[0].init.method, 'POST');
     assert.equal((calls[0].init.headers as Record<string, string>).authorization, `Bearer ${KEY}`);
     const first = JSON.parse(String(calls[0].init.body));
@@ -63,7 +63,7 @@ test('a 429 is retried after retry-after', async () => {
         json({ error: 'slow down' }, 429, { 'retry-after': '2' }),
         json({ data: [{ _id: 'a' }] })
     ]);
-    const rows = await client(fetch, sleeps).query_all('scout_lists');
+    const rows = await client(fetch, sleeps).query_all('docket_lists');
     assert.equal(rows.length, 1);
     assert.equal(calls.length, 2);
     assert.deepEqual(sleeps, [2000]);
@@ -72,7 +72,7 @@ test('a 429 is retried after retry-after', async () => {
 test('5xx is retried 3 times, then fails', async () => {
     const sleeps: number[] = [];
     const { fetch, calls } = fake_fetch(Array.from({ length: 4 }, () => json({}, 503)));
-    await assert.rejects(client(fetch, sleeps).call('POST', 'query', 'scout_lists', {}), {
+    await assert.rejects(client(fetch, sleeps).call('POST', 'query', 'docket_lists', {}), {
         name: 'InvokeDBError',
         status: 503
     });
@@ -83,7 +83,7 @@ test('5xx is retried 3 times, then fails', async () => {
 test('an error message never contains the key', async () => {
     const { fetch } = fake_fetch([json({ error: `bad key ${KEY}` }, 401)]);
     const error = await client(fetch)
-        .call('POST', 'query', 'scout_lists', {})
+        .call('POST', 'query', 'docket_lists', {})
         .then(
             () => assert.fail('should reject'),
             (e: unknown) => e
@@ -98,7 +98,7 @@ test('a network failure becomes an InvokeDBError without the key', async () => {
     const fetch = (async () => {
         throw new Error(`connect ECONNREFUSED (Bearer ${KEY})`);
     }) as typeof globalThis.fetch;
-    await assert.rejects(client(fetch).call('POST', 'query', 'scout_lists', {}), (e: Error) => {
+    await assert.rejects(client(fetch).call('POST', 'query', 'docket_lists', {}), (e: Error) => {
         assert.ok(e instanceof InvokeDBError);
         assert.ok(!e.message.includes(KEY));
         return true;
@@ -108,9 +108,9 @@ test('a network failure becomes an InvokeDBError without the key', async () => {
 test('insert writes in batches of 100 without null values', async () => {
     const { fetch, calls } = fake_fetch([json({}), json({})]);
     const rows = Array.from({ length: 150 }, (_, i) => ({ input: `item ${i}`, summary: null }));
-    await client(fetch).insert('scout_items', rows);
+    await client(fetch).insert('docket_items', rows);
     assert.equal(calls.length, 2);
-    assert.equal(calls[0].url, 'https://db.example/api/v1/create?table=scout_items');
+    assert.equal(calls[0].url, 'https://db.example/api/v1/create?table=docket_items');
     const first = JSON.parse(String(calls[0].init.body));
     assert.equal(first.length, 100);
     assert.deepEqual(first[0], { input: 'item 0' });
@@ -120,11 +120,11 @@ test('insert writes in batches of 100 without null values', async () => {
 test('update and delete use their actions', async () => {
     const { fetch, calls } = fake_fetch([json({}), json({})]);
     const db = client(fetch);
-    await db.update('scout_items', [{ _id: 'a', status: 'done' }]);
-    await db.delete('scout_items', ['a']);
+    await db.update('docket_items', [{ _id: 'a', status: 'done' }]);
+    await db.delete('docket_items', ['a']);
     assert.equal(calls[0].init.method, 'PUT');
-    assert.match(calls[0].url, /\/api\/v1\/update\?table=scout_items$/);
-    assert.match(calls[1].url, /\/api\/v1\/delete\?table=scout_items$/);
+    assert.match(calls[0].url, /\/api\/v1\/update\?table=docket_items$/);
+    assert.match(calls[1].url, /\/api\/v1\/delete\?table=docket_items$/);
     assert.deepEqual(JSON.parse(String(calls[1].init.body)), ['a']);
 });
 
@@ -141,7 +141,7 @@ test('without a key the client says what to set', () => {
 test('a retry-after over 10s fails instead of waiting', async () => {
     const sleeps: number[] = [];
     const { fetch, calls } = fake_fetch([json({}, 429, { 'retry-after': '600' })]);
-    await assert.rejects(client(fetch, sleeps).query_all('scout_lists'), {
+    await assert.rejects(client(fetch, sleeps).query_all('docket_lists'), {
         name: 'InvokeDBError',
         status: 429
     });
@@ -151,7 +151,7 @@ test('a retry-after over 10s fails instead of waiting', async () => {
 
 test('a create that gets a 5xx is not sent again', async () => {
     const { fetch, calls } = fake_fetch([json({}, 504)]);
-    await assert.rejects(client(fetch).insert('scout_items', [{ input: 'a' }]), {
+    await assert.rejects(client(fetch).insert('docket_items', [{ input: 'a' }]), {
         name: 'InvokeDBError',
         status: 504,
         saved: 0,
@@ -163,7 +163,7 @@ test('a create that gets a 5xx is not sent again', async () => {
 test('a failed insert says how many rows were saved', async () => {
     const { fetch, calls } = fake_fetch([json({}), json({ error: 'bad' }, 400)]);
     const rows = Array.from({ length: 150 }, (_, i) => ({ input: `item ${i}` }));
-    await assert.rejects(client(fetch).insert('scout_items', rows), {
+    await assert.rejects(client(fetch).insert('docket_items', rows), {
         name: 'InvokeDBError',
         status: 400,
         saved: 100,
@@ -178,7 +178,7 @@ test('an insert whose batch got no answer may have saved it', async () => {
     };
     const { fetch } = fake_fetch([json({}), no_answer]);
     const rows = Array.from({ length: 150 }, (_, i) => ({ input: `item ${i}` }));
-    await assert.rejects(client(fetch).insert('scout_items', rows), {
+    await assert.rejects(client(fetch).insert('docket_items', rows), {
         name: 'InvokeDBError',
         status: undefined,
         saved: 100,
@@ -188,7 +188,7 @@ test('an insert whose batch got no answer may have saved it', async () => {
 
 test('an insert still refused with 429 after the retries was not saved', async () => {
     const { fetch, calls } = fake_fetch([json({}, 429), json({}, 429), json({}, 429), json({}, 429)]);
-    await assert.rejects(client(fetch).insert('scout_items', [{ input: 'a' }]), {
+    await assert.rejects(client(fetch).insert('docket_items', [{ input: 'a' }]), {
         name: 'InvokeDBError',
         status: 429,
         saved: 0,

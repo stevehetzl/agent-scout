@@ -125,10 +125,10 @@ test('hourly_room counts the last hour and says when enough items age out', () =
 
 test('the URL and the curl example name the list and carry the token', () => {
     const token = new_webhook_token();
-    const url = webhook_url('https://scout.example', 'L 1', token);
-    assert.equal(url, `https://scout.example/api/lists/L%201/items?token=${token}`);
-    const curl = curl_example('https://scout.example', 'L1', token);
-    assert.match(curl, /curl -X POST 'https:\/\/scout\.example\/api\/lists\/L1\/items'/);
+    const url = webhook_url('https://docket.example', 'L 1', token);
+    assert.equal(url, `https://docket.example/api/lists/L%201/items?token=${token}`);
+    const curl = curl_example('https://docket.example', 'L1', token);
+    assert.match(curl, /curl -X POST 'https:\/\/docket\.example\/api\/lists\/L1\/items'/);
     assert.ok(curl.includes(`Authorization: Bearer ${token}`));
     assert.ok(curl.includes('Idempotency-Key'));
 });
@@ -136,9 +136,9 @@ test('the URL and the curl example name the list and carry the token', () => {
 test('request_origin uses the forwarded host and scheme', () => {
     const h = (init: Record<string, string>) => new Headers(init);
     assert.equal(request_origin(h({ host: 'localhost:3000' })), 'http://localhost:3000');
-    assert.equal(request_origin(h({ host: 'scout.example' })), 'https://scout.example');
+    assert.equal(request_origin(h({ host: 'docket.example' })), 'https://docket.example');
     assert.equal(
-        request_origin(h({ host: 'internal', 'x-forwarded-host': 'scout.example', 'x-forwarded-proto': 'https' })),
-        'https://scout.example'
+        request_origin(h({ host: 'internal', 'x-forwarded-host': 'docket.example', 'x-forwarded-proto': 'https' })),
+        'https://docket.example'
     );
 });

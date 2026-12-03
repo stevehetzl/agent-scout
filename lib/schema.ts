@@ -17,12 +17,12 @@ export const TABLES: Table[] = [
     {
         // A list of things to research. `brief` says what to find out about each item; `fields`
         // is JSON text, [{name, type, description}] (lib/fields.ts). `user_id` is the owner's
-        // scout_users `_id`: a list without one belongs to nobody. `webhook_token` is the secret in
+        // docket_users `_id`: a list without one belongs to nobody. `webhook_token` is the secret in
         // the list's webhook URL (32 random bytes, base64url); empty means the URL is off.
         // `item_counts` is JSON text, status → how many items have it, as counted at `counted_at`;
         // `items_changed_at` is when an item was last added or changed status. The home page
         // recounts a list only when its counts are older than that change (lib/lists.ts)
-        name: 'scout_lists',
+        name: 'docket_lists',
         columns: [
             s('user_id'),
             s('name'),
@@ -38,7 +38,7 @@ export const TABLES: Table[] = [
     {
         // One thing to research. `status` is new, researching, done or failed; `answers` is JSON
         // text, field name → value
-        name: 'scout_items',
+        name: 'docket_items',
         columns: [
             s('list_id'),
             s('input'),
@@ -54,7 +54,7 @@ export const TABLES: Table[] = [
     },
     {
         // One finding about an item, with its source. `confidence` is high, medium or low
-        name: 'scout_findings',
+        name: 'docket_findings',
         columns: [
             s('item_id'),
             s('claim'),
@@ -68,7 +68,7 @@ export const TABLES: Table[] = [
     {
         // Someone who signed in with GitHub. `github_id` is GitHub's numeric user id, which stays
         // the same when the login changes
-        name: 'scout_users',
+        name: 'docket_users',
         columns: [n('github_id'), s('login'), d('created_at')]
     },
     {
@@ -76,16 +76,16 @@ export const TABLES: Table[] = [
         // same key gets the first response back instead of adding the items again. `claim` is a
         // random value telling concurrent requests apart; `status` is 0 while the first one is
         // still being handled, then its HTTP status, with `response` its JSON body
-        name: 'scout_webhook_requests',
+        name: 'docket_webhook_requests',
         columns: [s('list_id'), s('key'), s('claim'), n('status'), s('response'), d('created_at')]
     }
 ];
 
 /** The table names, for code that reads or writes them. */
 export const TABLE = {
-    lists: 'scout_lists',
-    items: 'scout_items',
-    findings: 'scout_findings',
-    users: 'scout_users',
-    webhook_requests: 'scout_webhook_requests'
+    lists: 'docket_lists',
+    items: 'docket_items',
+    findings: 'docket_findings',
+    users: 'docket_users',
+    webhook_requests: 'docket_webhook_requests'
 } as const;

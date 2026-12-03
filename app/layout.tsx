@@ -7,7 +7,7 @@ import { viewer } from '@/lib/session';
 import './globals.css';
 
 export const metadata: Metadata = {
-    title: 'agent-scout',
+    title: 'Docket',
     description: TAGLINE
 };
 
@@ -16,7 +16,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
         <html lang="en">
             <body>
                 <header className="header">
-                    <Link href="/">agent-scout</Link>
+                    <Link href="/">Docket</Link>
                     <Suspense>
                         <SignedIn />
                     </Suspense>
