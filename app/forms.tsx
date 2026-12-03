@@ -7,6 +7,8 @@ import {
     update_list_action,
     disconnect_invokedb_action,
     research_action,
+    retry_failed_action,
+    retry_item_action,
     save_invokedb_source_action,
     rotate_webhook_token_action,
     type FormState
@@ -399,6 +401,40 @@ export function AddItemsForm({ list_id }: { list_id: string }) {
             <button className="btn-primary" disabled={pending}>
                 {pending ? 'Adding…' : 'Add items'}
             </button>
+        </form>
+    );
+}
+
+/** Retry on one failed item, on its row of the list and on its own page. */
+export function RetryItemButton({ item_id }: { item_id: string }) {
+    const [state, action, pending] = useActionState(retry_item_action.bind(null, item_id), initial);
+    return (
+        <form action={action} className="retry">
+            <button className="btn-small" disabled={pending}>
+                {pending ? 'Retrying…' : 'Retry'}
+            </button>
+            <Feedback state={state} />
+        </form>
+    );
+}
+
+/** Retry failed on a list with failed items: at most MAX_STARTS_PER_REQUEST at a time. */
+export function RetryFailedButton({ list_id, failed }: { list_id: string; failed: number }) {
+    const [state, action, pending] = useActionState(retry_failed_action.bind(null, list_id), initial);
+    return (
+        <form action={action} className="research">
+            <div className="research-bar">
+                <p className="small">
+                    <strong>
+                        {failed} item{failed === 1 ? '' : 's'} failed.
+                    </strong>{' '}
+                    <span className="muted">Retry starts at most {MAX_STARTS_PER_REQUEST} at a time.</span>
+                </p>
+                <button disabled={pending}>
+                    {pending ? 'Retrying…' : 'Retry failed'}
+                </button>
+            </div>
+            <Feedback state={state} />
         </form>
     );
 }

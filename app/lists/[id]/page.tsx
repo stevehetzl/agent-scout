@@ -3,7 +3,15 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
-import { AddItemsForm, EditList, InvokeDBPanel, ResearchButton, WebhookPanel } from '../../forms';
+import {
+    AddItemsForm,
+    EditList,
+    InvokeDBPanel,
+    ResearchButton,
+    RetryFailedButton,
+    RetryItemButton,
+    WebhookPanel
+} from '../../forms';
 import { Empty, Loading, StatusCounts, StatusPill } from '../../ui';
 import { get_items, get_list, type Item } from '@/lib/data';
 import { field_lines } from '@/lib/fields';
@@ -35,6 +43,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     if (!list) notFound();
     const items = await get_items(list);
     const waiting = items.filter(item => item.status === 'new').length;
+    const failed = items.filter(item => item.status === 'failed').length;
     const origin = request_origin(await headers());
     return (
         <>
@@ -79,6 +88,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                     </h2>
                 </div>
                 {waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />}
+                {failed > 0 && <RetryFailedButton list_id={list.id} failed={failed} />}
                 {items.length === 0 ? (
                     <Empty title="No items yet">
                         Add some below, one per line, or send them to the list&apos;s webhook URL.
@@ -143,6 +153,7 @@ function ItemRows({ items }: { items: Item[] }) {
                     </Link>
                     <span>
                         <StatusPill status={item.status} />
+                        {item.status === 'failed' && <RetryItemButton item_id={item.id} />}
                     </span>
                     {item.status === 'failed' ? (
                         <span className="row-summary is-error">

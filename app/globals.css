@@ -891,6 +891,17 @@ textarea:focus-visible {
     }
 }
 
+.retry {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+}
+
+.row .retry {
+    margin-top: 0.4rem;
+}
+
 .research {
     display: flex;
     flex-direction: column;
