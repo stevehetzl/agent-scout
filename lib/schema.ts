@@ -17,9 +17,17 @@ export const TABLES: Table[] = [
     {
         // A list of things to research. `brief` says what to find out about each item; `fields`
         // is JSON text, [{name, type, description}] (lib/fields.ts). `user_id` is the owner's
-        // scout_users `_id`: a list without one belongs to nobody
+        // scout_users `_id`: a list without one belongs to nobody. `webhook_token` is the secret in
+        // the list's webhook URL (32 random bytes, base64url); empty means the URL is off
         name: 'scout_lists',
-        columns: [s('user_id'), s('name'), s('brief'), s('fields'), d('created_at')]
+        columns: [
+            s('user_id'),
+            s('name'),
+            s('brief'),
+            s('fields'),
+            s('webhook_token'),
+            d('created_at')
+        ]
     },
     {
         // One thing to research. `status` is new, researching, done or failed; `answers` is JSON
@@ -56,6 +64,14 @@ export const TABLES: Table[] = [
         // the same when the login changes
         name: 'scout_users',
         columns: [n('github_id'), s('login'), d('created_at')]
+    },
+    {
+        // A POST to a list's webhook URL that came with an Idempotency-Key, kept 24 hours so the
+        // same key gets the first response back instead of adding the items again. `claim` is a
+        // random value telling concurrent requests apart; `status` is 0 while the first one is
+        // still being handled, then its HTTP status, with `response` its JSON body
+        name: 'scout_webhook_requests',
+        columns: [s('list_id'), s('key'), s('claim'), n('status'), s('response'), d('created_at')]
     }
 ];
 
@@ -64,5 +80,6 @@ export const TABLE = {
     lists: 'scout_lists',
     items: 'scout_items',
     findings: 'scout_findings',
-    users: 'scout_users'
+    users: 'scout_users',
+    webhook_requests: 'scout_webhook_requests'
 } as const;

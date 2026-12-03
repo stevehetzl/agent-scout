@@ -1,10 +1,17 @@
 'use client';
 
-import { useActionState } from 'react';
-import { add_items_action, create_list_action, research_action, type FormState } from './actions';
+import { useActionState, useState } from 'react';
+import {
+    add_items_action,
+    create_list_action,
+    research_action,
+    rotate_webhook_token_action,
+    type FormState
+} from './actions';
 import { FIELD_TYPES } from '@/lib/fields';
 import { MAX_BRIEF, MAX_ITEMS_AT_ONCE, MAX_NAME } from '@/lib/lists';
 import { MAX_STARTS_PER_REQUEST } from '@/lib/research-session';
+import { MAX_INPUT, MAX_ITEMS_PER_HOUR, MAX_ITEMS_PER_REQUEST } from '@/lib/webhook-limits';
 
 const initial: FormState = { errors: [] };
 
@@ -57,6 +64,83 @@ export function NewListForm() {
             <Feedback state={state} />
             <button disabled={pending}>{pending ? 'Making…' : 'Make the list'}</button>
         </form>
+    );
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+    const [copied, set_copied] = useState(false);
+    return (
+        <button
+            type="button"
+            onClick={async () => {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    set_copied(true);
+                    setTimeout(() => set_copied(false), 2000);
+                } catch {
+                    // No clipboard (an insecure page): the text is there to select by hand
+                }
+            }}
+        >
+            {copied ? 'Copied' : label}
+        </button>
+    );
+}
+
+/** The list's webhook URL, a curl example, and the button that makes a new token. */
+export function WebhookPanel({
+    list_id,
+    url,
+    curl
+}: {
+    list_id: string;
+    /** null when the list has no token yet. */
+    url: string | null;
+    curl: string | null;
+}) {
+    const [state, action, pending] = useActionState(
+        rotate_webhook_token_action.bind(null, list_id),
+        initial
+    );
+    return (
+        <div className="form">
+            {url && curl ? (
+                <>
+                    <p>
+                        POST JSON <code>{'{ "input": "..." }'}</code> or{' '}
+                        <code>{'{ "items": ["...", ...] }'}</code> (at most {MAX_ITEMS_PER_REQUEST}{' '}
+                        items, {MAX_INPUT} characters each) to this URL to add items from anywhere. The
+                        token can go in the URL or in an <code>Authorization: Bearer</code> header. A
+                        list takes at most {MAX_ITEMS_PER_HOUR} items an hour; send an{' '}
+                        <code>Idempotency-Key</code> header to make retries safe. Keep the URL secret:
+                        anyone with it can add items.
+                    </p>
+                    <pre className="pre">{url}</pre>
+                    <p>
+                        <CopyButton text={url} label="Copy the URL" />
+                    </p>
+                    <pre className="pre">{curl}</pre>
+                    <p>
+                        <CopyButton text={curl} label="Copy the example" />
+                    </p>
+                </>
+            ) : (
+                <p className="muted">This list has no webhook URL yet.</p>
+            )}
+            <form
+                action={action}
+                onSubmit={e => {
+                    if (url && !confirm('Make a new URL? The current one stops working at once.')) {
+                        e.preventDefault();
+                    }
+                }}
+            >
+                <Feedback state={state} />
+                <button disabled={pending}>
+                    {pending ? 'Making…' : url ? 'Make a new URL (rotate the token)' : 'Make a webhook URL'}
+                </button>
+            </form>
+        </div>
     );
 }
 
