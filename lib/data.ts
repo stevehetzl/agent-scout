@@ -3,6 +3,7 @@ import { owns } from './auth.ts';
 import { parse_fields, type Field } from './fields.ts';
 import { is_row_id } from './ids.ts';
 import { db, type InvokeDB, type Row } from './invokedb.ts';
+import { parse_columns_json, parse_mapping_json, type InvokeDBSource } from './invokedb-source.ts';
 import {
     count_by_status,
     current_counts,
@@ -23,7 +24,8 @@ import { new_webhook_token } from './webhook.ts';
 // those returned, so a page or action can't reach another user's lists by id. The research
 // functions near the end (for lib/research.ts) take no user: the webhook's item id comes from the
 // metadata of a session the app created, never from a request. The list webhook functions at the
-// end take no user either: lib/list-webhook.ts checks the list's token instead.
+// end take no user either: lib/list-webhook.ts checks the list's token instead, and
+// lib/invokedb-watch.ts the InvokeDB webhook's signature.
 
 export type List = {
     id: string;
@@ -34,6 +36,11 @@ export type List = {
     /** The secret in the list's webhook URL; '' when it has none (the URL is off). */
     webhook_token: string;
     created_at: string;
+    /**
+     * The InvokeDB table the list watches, null when none. Its key and secret are encrypted: never
+     * pass them to a client component.
+     */
+    source: InvokeDBSource | null;
 };
 export type ListSummary = List & { counts: Record<ItemStatus, number>; total: number };
 export type Item = {
@@ -48,6 +55,10 @@ export type Item = {
     session_id: string;
     cost_usd: number | null;
     created_at: string;
+    /** The `_id` of the watched InvokeDB row the item came from; '' for other items. */
+    source_row_id: string;
+    /** Why the answers couldn't be written back to that row; '' otherwise. */
+    writeback_error: string;
 };
 export type Finding = {
     id: string;
@@ -68,7 +79,20 @@ function to_list(row: Row): List {
         brief: str(row.brief),
         fields: parse_fields(row.fields),
         webhook_token: str(row.webhook_token),
-        created_at: str(row.created_at)
+        created_at: str(row.created_at),
+        source: to_source(row)
+    };
+}
+
+function to_source(row: Row): InvokeDBSource | null {
+    const table = str(row.invokedb_table);
+    if (!table) return null;
+    return {
+        table,
+        input_columns: parse_columns_json(row.invokedb_input_columns),
+        answer_columns: parse_mapping_json(row.invokedb_answer_columns),
+        key: str(row.invokedb_key),
+        secret: str(row.invokedb_secret)
     };
 }
 
@@ -84,7 +108,9 @@ function to_item(row: Row): Item {
         session_id: str(row.session_id),
         cost_usd:
             typeof row.cost_usd === 'number' && Number.isFinite(row.cost_usd) ? row.cost_usd : null,
-        created_at: str(row.created_at)
+        created_at: str(row.created_at),
+        source_row_id: str(row.source_row_id),
+        writeback_error: str(row.writeback_error)
     };
 }
 
@@ -325,6 +351,7 @@ export type ItemChanges = Partial<{
     answers: Record<string, unknown>;
     cost_usd: number;
     error: string;
+    writeback_error: string;
 }>;
 
 /**
@@ -529,4 +556,89 @@ export async function finish_webhook_request(
 /** Forgets requests that added nothing, so the same key can be tried again. */
 export async function drop_webhook_requests(ids: string[], client: InvokeDB = db()): Promise<void> {
     if (ids.length) await client.delete(TABLE.webhook_requests, ids);
+}
+
+/** The watched-table settings to store on a list; key and secret already encrypted. */
+export type SourceSettings = {
+    table: string;
+    input_columns: string[];
+    answer_columns: Record<string, string>;
+    key: string;
+    secret: string;
+};
+
+/**
+ * Makes a list (one from get_list) watch an InvokeDB table, or stops it watching with null (its
+ * key and secret are cleared too).
+ */
+export async function set_invokedb_source(
+    list: Pick<List, 'id'>,
+    settings: SourceSettings | null,
+    client: InvokeDB = db()
+): Promise<void> {
+    await client.update(TABLE.lists, [
+        {
+            _id: list.id,
+            invokedb_table: settings?.table ?? '',
+            invokedb_input_columns: settings ? JSON.stringify(settings.input_columns) : '',
+            invokedb_answer_columns: settings ? JSON.stringify(settings.answer_columns) : '',
+            invokedb_key: settings?.key ?? '',
+            invokedb_secret: settings?.secret ?? ''
+        }
+    ]);
+}
+
+/**
+ * New items for a list from rows of its watched table, one per row not already an item (by
+ * `source_row_id`), all `new`; how many it added. Safe when the same delivery comes twice, even at
+ * once (InvokeDB has no conditional writes): after inserting, the list's items are read again
+ * and, of the items made from one row, every `new` one but the one with the smallest `_id` is
+ * deleted. Every writer keeps that same item, so each row ends up as one item. (A copy another
+ * writer started researching in between is left alone: it's never deleted while it runs.)
+ */
+export async function add_source_items(
+    list: Pick<List, 'id'>,
+    rows: { row_id: string; input: string }[],
+    client: InvokeDB = db()
+): Promise<number> {
+    const from_rows = async () =>
+        (
+            await client.query_all(TABLE.items, {
+                filters: [{ column: 'list_id', op: 'eq', value: list.id }]
+            })
+        ).filter(row => row.list_id === list.id && str(row.source_row_id));
+    const have = new Set((await from_rows()).map(row => str(row.source_row_id)));
+    const missing = new Map<string, string>();
+    for (const { row_id, input } of rows) {
+        if (row_id && input && !have.has(row_id) && !missing.has(row_id)) missing.set(row_id, input);
+    }
+    if (!missing.size) return 0;
+    const now = new Date().toISOString();
+    try {
+        await client.insert(
+            TABLE.items,
+            [...missing].map(([row_id, input]) => ({
+                list_id: list.id,
+                input,
+                status: 'new',
+                source_row_id: row_id,
+                created_at: now,
+                updated_at: now
+            }))
+        );
+    } finally {
+        // Even when the insert failed part-way: some rows may have been saved
+        await mark_items_changed(list.id, client);
+    }
+
+    const kept = new Set<string>();
+    const copies: string[] = [];
+    const sorted = (await from_rows()).sort((a, b) => (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
+    for (const row of sorted) {
+        const row_id = str(row.source_row_id);
+        if (!kept.has(row_id)) kept.add(row_id);
+        else if (item_status(row.status) === 'new') copies.push(row._id);
+    }
+    if (copies.length) await client.delete(TABLE.items, copies);
+    return missing.size;
 }

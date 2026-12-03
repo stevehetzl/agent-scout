@@ -24,6 +24,7 @@ import {
     type SessionEvent,
     type SessionInfo
 } from './research-session.ts';
+import { write_back, type WriteBackDeps } from './write-back.ts';
 
 // Researching items on Claude Managed Agents. start_research starts one session per item and
 // returns at once; Anthropic's webhook (app/api/anthropic/webhook) calls handle_webhook when a
@@ -54,6 +55,8 @@ export type ResearchDeps = {
     db?: InvokeDB;
     /** Defaults to process.env. */
     env?: Record<string, string | undefined>;
+    /** How answers are written back to a watched InvokeDB table (lib/write-back.ts). */
+    write_back?: Omit<WriteBackDeps, 'db'>;
 };
 
 let shared: Anthropic | undefined;
@@ -257,6 +260,9 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
         },
         db
     );
+    // An item from a watched InvokeDB table gets its answers written back to its row. Only once
+    // `done` is saved, and a failure is noted on the item without failing it
+    await write_back(item, found.list, outcome.result.answers, { ...given.write_back, db });
     return 'done';
 }
 

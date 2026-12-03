@@ -3,7 +3,8 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 // `server-only` resolves to its empty module here (the test script runs with react-server)
-import type { InvokeDB, QueryOptions, Row } from '../lib/invokedb.ts';
+import { encrypt } from '../lib/crypto.ts';
+import { InvokeDBError, type InvokeDB, type QueryOptions, type Row } from '../lib/invokedb.ts';
 import {
     handle_session_event,
     handle_webhook,
@@ -386,6 +387,62 @@ test('a finished session saves the summary, answers, cost and one row per findin
         findings.map(f => [f.item_id, f.claim, f.source_url, f.source_title, f.quote, f.confidence]),
         RESULT.findings.map(f => ['I1', f.claim, f.source_url, f.source_title, f.quote, f.confidence])
     );
+});
+
+test('an item from a watched InvokeDB table gets its answers written back to its row, once', async () => {
+    const key = randomBytes(32);
+    const db = one_item('researching', { source_row_id: 'row_7' });
+    Object.assign(db.tables.docket_lists[0], {
+        invokedb_table: 'leads',
+        invokedb_input_columns: '["company"]',
+        invokedb_answer_columns: '{"employees":"Head count"}',
+        invokedb_key: encrypt('ik_user', key),
+        invokedb_secret: encrypt('whsec', key)
+    });
+    const written: { key: string; table: string; rows: Row[] }[] = [];
+    const source_client = (k: string) =>
+        ({
+            async update(table: string, rows: Row[]) {
+                written.push({ key: k, table, rows });
+            }
+        }) as unknown as InvokeDB;
+    const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
+    const d = { client, db, env, write_back: { source_client, encryption_key: key } };
+    const { body, headers } = signed(idled());
+    assert.deepEqual(await handle_webhook(body, headers, d), { status: 200, message: 'done' });
+    assert.deepEqual(written, [{ key: 'ik_user', table: 'leads', rows: [{ _id: 'row_7', 'Head count': 120 }] }]);
+    assert.equal(db.tables.docket_items[0].status, 'done');
+    // A second delivery of the same event writes nothing again
+    assert.equal((await handle_webhook(body, headers, d)).message, 'duplicate');
+    assert.equal(written.length, 1);
+});
+
+test('a failed write-back is noted on the item, which is still done', async () => {
+    const key = randomBytes(32);
+    const db = one_item('researching', { source_row_id: 'row_7' });
+    Object.assign(db.tables.docket_lists[0], {
+        invokedb_table: 'leads',
+        invokedb_answer_columns: '{"employees":"Head count"}',
+        invokedb_key: encrypt('ik_user', key)
+    });
+    const source_client = () =>
+        ({
+            async update() {
+                throw new InvokeDBError('update leads: HTTP 401', { status: 401 });
+            }
+        }) as unknown as InvokeDB;
+    const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
+    const { body, headers } = signed(idled());
+    const res = await handle_webhook(body, headers, {
+        client,
+        db,
+        env,
+        write_back: { source_client, encryption_key: key }
+    });
+    assert.deepEqual(res, { status: 200, message: 'done' });
+    const item = db.tables.docket_items[0];
+    assert.equal(item.status, 'done');
+    assert.match(String(item.writeback_error), /refused the API key \(HTTP 401\)/);
 });
 
 test('the same event delivered twice saves the findings once', async () => {
