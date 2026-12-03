@@ -550,6 +550,15 @@ button:disabled {
     font-weight: 400;
 }
 
+/* Radios keep their natural size, not the full-width text input style */
+.choice input[type='radio'] {
+    width: auto;
+    padding: 0;
+    margin: 0.2rem 0 0;
+    flex: none;
+    accent-color: var(--accent);
+}
+
 .hint {
     font-weight: 400;
     font-size: 0.8125rem;
