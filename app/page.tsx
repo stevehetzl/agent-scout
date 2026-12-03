@@ -5,6 +5,7 @@ import { NewListForm } from './forms';
 import { Empty, Loading, StatusCounts } from './ui';
 import { get_lists, type ListSummary } from '@/lib/data';
 import { TAGLINE } from '@/lib/product';
+import { can_use_managed } from '@/lib/runner';
 import { require_user } from '@/lib/session';
 
 export default function Home() {
@@ -45,7 +46,9 @@ async function YourLists() {
                         Name it and say what to find out about each item. Optionally, describe what
                         to look for and an agent suggests the items.
                     </p>
-                    <NewListForm />
+                    <NewListForm
+                        can_manage={can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS)}
+                    />
                 </section>
             )}
         </>

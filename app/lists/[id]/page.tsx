@@ -29,6 +29,7 @@ import { field_lines } from '@/lib/fields';
 import { invokedb_webhook_url, mapping_lines } from '@/lib/invokedb-source';
 import { count_by_status } from '@/lib/lists';
 import { budget_usd, console_session_url, session_budget } from '@/lib/research-session';
+import { can_use_managed } from '@/lib/runner';
 import { require_user } from '@/lib/session';
 import { curl_example, request_origin, webhook_url } from '@/lib/webhook';
 
@@ -97,7 +98,8 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                 </EditList>
             </section>
 
-            {!demo && (
+            {/* Finding items runs on the app's key, so only for the logins in DOCKET_MANAGED_LOGINS */}
+            {!demo && can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS) && (
                 <section className="section card" aria-labelledby="find-heading">
                     <h2 id="find-heading">Find items</h2>
                     <p className="card-sub">
@@ -114,7 +116,16 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                         Items<span className="count">{items.length}</span>
                     </h2>
                 </div>
-                {!demo && waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />}
+                {list.runner === 'local' ? (
+                    !demo && (
+                        <p className="muted small">
+                            Researched by your own runner: new items are queued until it claims them.{' '}
+                            <Link href="/settings">Runner tokens</Link>
+                        </p>
+                    )
+                ) : (
+                    !demo && waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />
+                )}
                 {!demo && failed > 0 && <RetryFailedButton list_id={list.id} failed={failed} />}
                 {items.length === 0 ? (
                     <Empty title="No items yet">
@@ -137,7 +148,11 @@ function ItemSources({ list, origin }: { list: List; origin: string }) {
             <div className="section grid-2">
                 <section className="card" aria-labelledby="add-heading">
                     <h2 id="add-heading">Add items</h2>
-                    <p className="card-sub">New items wait until you start the research.</p>
+                    <p className="card-sub">
+                        {list.runner === 'local'
+                            ? 'New items wait for your runner.'
+                            : 'New items wait until you start the research.'}
+                    </p>
                     <AddItemsForm list_id={list.id} />
                 </section>
                 <section className="card" aria-labelledby="webhook-heading">
@@ -270,7 +285,11 @@ function ItemRows({ items, demo }: { items: Item[]; demo: boolean }) {
                     ) : (
                         <span className="row-summary">
                             {item.summary ||
-                                (item.status === 'researching' ? 'Being researched…' : 'Not researched yet.')}
+                                (item.status === 'researching'
+                                    ? 'Being researched…'
+                                    : item.status === 'queued'
+                                      ? 'Waiting for your runner.'
+                                      : 'Not researched yet.')}
                         </span>
                     )}
                 </li>

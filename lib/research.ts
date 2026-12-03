@@ -4,13 +4,14 @@ import { month_spend, resolve_deps as deps, why, type ResearchDeps } from './age
 import {
     get_item_for_research,
     get_new_items,
+    get_user_login,
     replace_findings,
     update_item,
     type Item,
     type List
 } from './data.ts';
 import { handle_discovery_session } from './discovery.ts';
-import type { InvokeDB } from './invokedb.ts';
+import { db, type InvokeDB } from './invokedb.ts';
 import {
     add_costs,
     build_research_message,
@@ -19,8 +20,10 @@ import {
     session_budget,
     starts_within_cap,
     session_outcome,
+    type Outcome,
     type SessionEvent
 } from './research-session.ts';
+import { can_use_managed } from './runner.ts';
 import { write_back } from './write-back.ts';
 
 export type { ResearchClient, ResearchDeps } from './agent-client.ts';
@@ -115,15 +118,32 @@ export async function start_research(
  * Starts the next of a list's `new` items, oldest first, at most MAX_STARTS_PER_REQUEST, and only
  * as many as fit under the monthly cap (DOCKET_MONTHLY_CAP_USD): this month's costs plus a full
  * budget for every session still running and every one about to start. Returns how many started,
- * how many are still waiting after them, and whether the cap held any back. A demo list starts
- * nothing and calls nothing: its `new` items are sample data.
+ * how many are still waiting after them, and whether the cap held any back. Only a `managed` list
+ * whose owner's login is in DOCKET_MANAGED_LOGINS starts anything (`not_allowed` otherwise): one
+ * person's key never researches another person's items. A demo list starts nothing and calls
+ * nothing: its `new` items are sample data.
  */
 export async function start_next_batch(
-    list: Pick<List, 'id' | 'brief' | 'fields'> & Partial<Pick<List, 'demo'>>,
+    list: Pick<List, 'id' | 'user_id' | 'runner' | 'brief' | 'fields'> & Partial<Pick<List, 'demo'>>,
     given: ResearchDeps = {}
-): Promise<{ started: number; waiting: number; capped: boolean }> {
+): Promise<{ started: number; waiting: number; capped: boolean; not_allowed?: boolean }> {
     if (list.demo) return { started: 0, waiting: 0, capped: false };
-    const d = deps(given);
+    // A `local` list's items wait for its owner's runner: nothing here calls Anthropic for them
+    if (list.runner === 'local') return { started: 0, waiting: 0, capped: false };
+    // The app's key researches only the lists of the logins in DOCKET_MANAGED_LOGINS
+    const env = given.env ?? process.env;
+    const store = given.db ?? db();
+    const login = await get_user_login(list.user_id, store);
+    if (!can_use_managed(login, env.DOCKET_MANAGED_LOGINS)) {
+        const waiting = (await get_new_items(list, MAX_STARTS_PER_REQUEST + 1, store)).length;
+        if (waiting) {
+            console.error(
+                `research: list ${list.id}'s owner is not in DOCKET_MANAGED_LOGINS; starting nothing`
+            );
+        }
+        return { started: 0, waiting, capped: false, not_allowed: true };
+    }
+    const d = deps({ ...given, db: store });
     const batch = await get_new_items(list, MAX_STARTS_PER_REQUEST + 1, d.db);
     const wanted = Math.min(batch.length, MAX_STARTS_PER_REQUEST);
     const { spent, cap, per_item } = await month_spend(d);
@@ -189,37 +209,52 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
     }
     const outcome = session_outcome(session, events);
     if (outcome.kind === 'pending') return 'pending';
+    return save_outcome(found, outcome, session.id, given);
+}
+
+/**
+ * Saves a finished research's outcome on its item: the findings and `done`, or `failed` with the
+ * reason. The one save path for both ways of researching: a Managed Agents session (from its
+ * webhook) and a runner's result (lib/runner-api.ts). The caller has checked the item is still
+ * `researching`. `session_id` is saved on the item (the session's id; '' for a runner).
+ */
+export async function save_outcome(
+    found: { item: Item; list: List | null },
+    outcome: Exclude<Outcome, { kind: 'pending' }>,
+    session_id: string,
+    given: ResearchDeps = {}
+): Promise<'done' | 'failed'> {
+    // Only the database: a runner's result never makes an Anthropic client
+    const store = given.db ?? db();
+    const { item } = found;
     // A retried item keeps the cost of its failed attempts (lib/retry.ts): this session's is added
     const cost =
         outcome.cost_usd === null ? {} : { cost_usd: add_costs(item.cost_usd, outcome.cost_usd) };
     if (outcome.kind === 'failed') {
-        await update_item(
-            item,
-            { status: 'failed', session_id: session.id, error: outcome.reason, ...cost },
-            db
-        );
-        await continue_watched_list(found.list, given);
+        await update_item(item, { status: 'failed', session_id, error: outcome.reason, ...cost }, store);
+        await continue_watched_list(found.list, { ...given, db: store });
         return 'failed';
     }
     // Findings first, then the status: if saving stops half-way the item is still `researching`,
-    // the webhook is answered with an error, and the next delivery saves it all again.
-    await replace_findings(item, outcome.result.findings, db);
+    // the webhook (or the runner) is answered with an error, and the next delivery saves it all
+    // again.
+    await replace_findings(item, outcome.result.findings, store);
     await update_item(
         item,
         {
             status: 'done',
-            session_id: session.id,
+            session_id,
             summary: outcome.result.summary,
             answers: outcome.result.answers,
             error: '',
             ...cost
         },
-        db
+        store
     );
     // An item from a watched InvokeDB table gets its answers written back to its row. Only once
     // `done` is saved, and a failure is noted on the item without failing it
-    await write_back(item, found.list, outcome.result.answers, { ...given.write_back, db });
-    await continue_watched_list(found.list, given);
+    await write_back(item, found.list, outcome.result.answers, { ...given.write_back, db: store });
+    await continue_watched_list(found.list, { ...given, db: store });
     return 'done';
 }
 
@@ -230,7 +265,8 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
  * item is left. A failure here is logged and never fails the event: the item's outcome is saved.
  */
 async function continue_watched_list(list: List | null, given: ResearchDeps) {
-    if (!list?.source) return;
+    // A `local` list's next items are already `queued` for its runner
+    if (!list?.source || list.runner === 'local') return;
     try {
         await start_next_batch(list, given);
     } catch (e) {

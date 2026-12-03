@@ -1,6 +1,14 @@
 import 'server-only';
 import { DEMO_READ_ONLY } from './auth.ts';
-import { get_item, get_items, get_list, update_item, type Item, type List } from './data.ts';
+import {
+    first_status,
+    get_item,
+    get_items,
+    get_list,
+    update_item,
+    type Item,
+    type List
+} from './data.ts';
 import { db as default_db } from './invokedb.ts';
 import { start_next_batch, type ResearchDeps } from './research.ts';
 import { MAX_STARTS_PER_REQUEST } from './research-session.ts';
@@ -19,12 +27,16 @@ export type RetryResult =
 
 const MISSING_LIST = 'That list no longer exists.';
 
-/** Sets failed items back to `new`, keeping their cost; how many were reset. */
-async function reset_failed(items: Item[], given: ResearchDeps): Promise<number> {
+/**
+ * Sets failed items back to `new` (`queued` on a list the owner's runner researches), keeping
+ * their cost; how many were reset.
+ */
+async function reset_failed(list: List, items: Item[], given: ResearchDeps): Promise<number> {
     const client = given.db ?? default_db();
     const failed = items.filter(item => item.status === 'failed');
+    const status = first_status(list);
     for (const item of failed) {
-        await update_item(item, { status: 'new', error: '', session_id: '' }, client);
+        await update_item(item, { status, error: '', session_id: '' }, client);
     }
     return failed.length;
 }
@@ -35,7 +47,7 @@ async function reset_and_start(
     given: ResearchDeps
 ): Promise<RetryResult> {
     if (list.demo) return { ok: false, error: DEMO_READ_ONLY };
-    const reset = await reset_failed(items, given);
+    const reset = await reset_failed(list, items, given);
     if (reset === 0) return { ok: true, reset, started: 0, waiting: 0, capped: false };
     const { started, waiting, capped } = await start_next_batch(list, given);
     return { ok: true, reset, started, waiting, capped };

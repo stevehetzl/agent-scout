@@ -247,7 +247,9 @@ test('every server action but signing out refuses a demo session before anything
             retry_failed_action: () => actions.retry_failed_action(id),
             rotate_webhook_token_action: () => actions.rotate_webhook_token_action(id),
             save_invokedb_source_action: () => actions.save_invokedb_source_action(id, prev, form),
-            disconnect_invokedb_action: () => actions.disconnect_invokedb_action(id)
+            disconnect_invokedb_action: () => actions.disconnect_invokedb_action(id),
+            create_runner_token_action: () => actions.create_runner_token_action(prev, form),
+            revoke_runner_token_action: () => actions.revoke_runner_token_action('64e0000000000000000000d1')
         };
         const exported = Object.keys(actions).filter(name => name !== 'sign_out_action');
         assert.deepEqual(exported.sort(), Object.keys(calls).sort(), 'every action is called as the demo');

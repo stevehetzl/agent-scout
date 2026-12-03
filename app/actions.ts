@@ -6,13 +6,16 @@ import { decrypt, encrypt, encryption_key } from '@/lib/crypto';
 import {
     add_items,
     create_list,
+    create_runner_token,
+    delete_runner_token,
     get_list,
+    get_runner_tokens,
     set_invokedb_source,
     set_webhook_token,
     type List,
     type SourceSettings
 } from '@/lib/data';
-import { add_suggestions, dismiss_suggestions, start_discovery } from '@/lib/discovery';
+import { add_suggestions, dismiss_suggestions, NOT_MANAGED, start_discovery } from '@/lib/discovery';
 import { validate_discovery_form, type DiscoveryRequest } from '@/lib/discovery-session';
 import { field_lines } from '@/lib/fields';
 import { db, InvokeDB, InvokeDBError } from '@/lib/invokedb';
@@ -21,6 +24,14 @@ import { validate_source_form } from '@/lib/invokedb-source';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
 import { start_next_batch } from '@/lib/research';
 import { retry_failed_items, retry_item, type RetryResult } from '@/lib/retry';
+import {
+    can_use_managed,
+    chosen_runner,
+    hash_runner_token,
+    MAX_TOKENS_PER_USER,
+    new_runner_token,
+    token_name
+} from '@/lib/runner';
 import { end_session, require_writer } from '@/lib/session';
 import { new_webhook_token } from '@/lib/webhook';
 
@@ -33,6 +44,8 @@ export type FormState = {
     message?: string;
     /** What was typed, given back after an error so nothing is lost. */
     values?: Record<string, string>;
+    /** A runner token just made: shown once, never stored in the clear. */
+    token?: string;
 };
 
 const SAVE_FAILED = 'Could not save to the database. Try again in a moment.';
@@ -53,17 +66,27 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
         name: text(form, 'name'),
         brief: text(form, 'brief'),
         fields: text(form, 'fields'),
+        runner: text(form, 'runner'),
         request: text(form, 'request'),
         count: text(form, 'count')
     };
     const checked = validate_list_form(values);
+    // Only a login in DOCKET_MANAGED_LOGINS may have the app's key research its list
+    const runner = chosen_runner(values.runner, user.login, process.env.DOCKET_MANAGED_LOGINS);
     // What to look for is optional: when given, the list starts with a search for its items
     const find = values.request.trim() ? validate_discovery_form(values) : null;
-    const errors = [...(checked.ok ? [] : checked.errors), ...(find && !find.ok ? find.errors : [])];
-    if (!checked.ok || (find && !find.ok)) return { errors, values };
+    // The search runs on the app's key too: refused before the list is made, not after
+    const may_find = !find || can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS);
+    const errors = [
+        ...(checked.ok ? [] : checked.errors),
+        ...(runner.ok ? [] : runner.errors),
+        ...(find && !find.ok ? find.errors : []),
+        ...(may_find ? [] : [NOT_MANAGED])
+    ];
+    if (!checked.ok || !runner.ok || (find && !find.ok) || !may_find) return { errors, values };
     let list_id: string | null;
     try {
-        list_id = await create_list(checked.value, user.id);
+        list_id = await create_list({ ...checked.value, runner: runner.value }, user.id);
     } catch (e) {
         log_failure('create list', e);
         if (e instanceof InvokeDBError && e.unsure) {
@@ -82,10 +105,16 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
     }
     if (!find) {
         refresh();
-        return { errors: [], message: `Made the list "${checked.value.name}".` };
+        return {
+            errors: [],
+            message:
+                runner.value === 'local'
+                    ? `Made the list "${checked.value.name}". Your runner researches its items.`
+                    : `Made the list "${checked.value.name}".`
+        };
     }
     const started = list_id
-        ? await find_items({ id: list_id }, find.value)
+        ? await find_items({ id: list_id, user_id: user.id }, find.value)
         : { ok: false as const, error: COULD_NOT_FIND };
     if (!list_id || !started.ok) {
         refresh();
@@ -103,7 +132,7 @@ export async function create_list_action(_prev: FormState, form: FormData): Prom
 const COULD_NOT_FIND = 'The search could not be started. Try again in a moment.';
 
 /** Starts a discovery for the list; never throws. */
-async function find_items(list: Pick<List, 'id'>, input: DiscoveryRequest) {
+async function find_items(list: Pick<List, 'id' | 'user_id'>, input: DiscoveryRequest) {
     try {
         return await start_discovery(list, input);
     } catch (e) {
@@ -288,6 +317,10 @@ export async function add_items_action(
     }
     const n = checked.value.length;
     const added = `Added ${n} item${n === 1 ? '' : 's'}.`;
+    if (list.runner === 'local') {
+        refresh();
+        return { errors: [], message: `${added} They wait for your runner to research them.` };
+    }
     const research = await research_next(list);
     refresh();
     return { errors: [], message: `${added} ${research}` };
@@ -296,7 +329,13 @@ export async function add_items_action(
 /** Starts the list's next batch of new items; what happened, in a sentence. Never throws. */
 async function research_next(list: List): Promise<string> {
     try {
-        const { started, waiting, capped } = await start_next_batch(list);
+        const { started, waiting, capped, not_allowed } = await start_next_batch(list);
+        if (not_allowed) {
+            return waiting > 0
+                ? "This list can't be researched with the app's key (only the owner's lists can). " +
+                      'Make a list researched by your own runner instead.'
+                : '';
+        }
         const parts = [];
         if (started > 0) parts.push(`Started researching ${started} item${started === 1 ? '' : 's'}.`);
         if (capped) {
@@ -501,6 +540,53 @@ export async function disconnect_invokedb_action(list_id: string): Promise<FormS
         errors: [],
         message: 'Disconnected, and the key and secret are forgotten. Delete the webhook in InvokeDB too.'
     };
+}
+
+/**
+ * Makes a runner token for the signed-in user. Only its hash is stored: the token is in the
+ * answer once (`token`) and never again.
+ */
+export async function create_runner_token_action(_prev: FormState, form: FormData): Promise<FormState> {
+    const user = await require_writer();
+    const values = { name: text(form, 'name') };
+    const name = token_name(values.name);
+    if (!name.ok) return { errors: name.errors, values };
+    const token = new_runner_token();
+    try {
+        const have = await get_runner_tokens(user.id);
+        if (have.length >= MAX_TOKENS_PER_USER) {
+            return {
+                errors: [`You have ${MAX_TOKENS_PER_USER} runner tokens already: revoke one first.`],
+                values
+            };
+        }
+        await create_runner_token(user.id, name.value, hash_runner_token(token));
+    } catch (e) {
+        log_failure('create runner token', e);
+        return { errors: [SAVE_FAILED], values };
+    }
+    refresh();
+    return {
+        errors: [],
+        message: `Made the token "${name.value}". Copy it now: it isn't shown again.`,
+        token
+    };
+}
+
+/** Revokes one of the signed-in user's runner tokens: a runner using it is refused at once. */
+export async function revoke_runner_token_action(token_id: string): Promise<FormState> {
+    const user = await require_writer();
+    try {
+        // Another user's token reads as missing
+        if (!(await delete_runner_token(token_id, user.id))) {
+            return { errors: ['That token no longer exists.'] };
+        }
+    } catch (e) {
+        log_failure('revoke runner token', e);
+        return { errors: [SAVE_FAILED] };
+    }
+    refresh();
+    return { errors: [], message: 'Revoked. A runner using it is refused from now on.' };
 }
 
 export async function sign_out_action(): Promise<void> {

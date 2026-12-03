@@ -23,7 +23,9 @@ function fake_db(items: Row[]) {
             { _id: L2, user_id: 'bob', name: 'Bob', brief: 'b', fields: '[]' }
         ],
         docket_items: items,
-        docket_findings: []
+        docket_findings: [],
+        // Alice's login is in DOCKET_MANAGED_LOGINS (env below), so the app's key researches her lists
+        docket_users: [{ _id: 'alice', login: 'alice' }]
     };
     const fake = {
         tables,
@@ -92,7 +94,12 @@ function fake_client(events: SessionEvent[] = [], item_id = I1) {
     return client satisfies ResearchClient;
 }
 
-const env = { DOCKET_AGENT_ID: 'agent_1', DOCKET_ENVIRONMENT_ID: 'env_1', DOCKET_ITEM_BUDGET_USD: '1' };
+const env = {
+    DOCKET_AGENT_ID: 'agent_1',
+    DOCKET_ENVIRONMENT_ID: 'env_1',
+    DOCKET_ITEM_BUDGET_USD: '1',
+    DOCKET_MANAGED_LOGINS: 'alice'
+};
 const THIS_MONTH = new Date().toISOString();
 
 function failed_item(id: string, extra: Record<string, unknown> = {}): Row {
@@ -122,6 +129,17 @@ test('retrying a failed item sets it back to new, clears the error and starts a 
     assert.equal(item.error, '');
     assert.equal(item.session_id, 'sesn_new1');
     assert.equal(item.cost_usd, 0.3, 'the failed attempt keeps its cost');
+});
+
+test('a failed item on a runner’s list goes back to queued, and no session starts', async () => {
+    const db = fake_db([failed_item(I1)]);
+    db.tables.docket_lists[0].runner = 'local';
+    const client = fake_client();
+    const result = await retry_item(I1, 'alice', { db, client, env });
+    assert.equal(result.ok && result.reset, 1);
+    assert.equal(client.created.length, 0);
+    assert.equal(db.tables.docket_items[0].status, 'queued');
+    assert.equal(db.tables.docket_items[0].error, '');
 });
 
 test('only the list owner can retry, and another user’s item reads as missing', async () => {

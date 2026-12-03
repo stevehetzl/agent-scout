@@ -103,20 +103,23 @@ export function monthly_cap_usd(value: string | undefined): number {
 
 /**
  * The bits of an item (or of a discovery, `kind: 'discovery'`) the monthly spend is worked out
- * from. A discovery's `updated_at` is when it finished.
+ * from. A discovery's `updated_at` is when it finished. `local` is an item a runner is
+ * researching on its owner's own subscription, which spends nothing of the app's.
  */
 export type SpendRow = {
     status: string;
     cost_usd: number | null;
     updated_at: string;
     kind?: 'item' | 'discovery';
+    local?: boolean;
 };
 
 /**
  * What research has spent this calendar month (UTC), counting what it may still spend: the cost of
  * every item and discovery that finished (or was retried) this month, plus a full session budget
- * for every item still `researching` and every discovery still `finding` (its session may spend up
- * to that before the webhook reports its cost).
+ * for every item still `researching` on Managed Agents and every discovery still `finding` (its
+ * session may spend up to that before the webhook reports its cost). Items a runner researches
+ * cost the app nothing.
  */
 export function month_spend_usd(
     rows: SpendRow[],
@@ -128,7 +131,7 @@ export function month_spend_usd(
     let spent = 0;
     for (const row of rows) {
         const discovery = row.kind === 'discovery';
-        if (!discovery && row.status === 'researching') spent += item_budget_usd;
+        if (!discovery && row.status === 'researching' && !row.local) spent += item_budget_usd;
         else if (discovery && row.status === 'finding') spent += discovery_budget_usd;
         // Any status: a retried item still holds what its failed attempts cost (lib/retry.ts)
         if (row.cost_usd !== null && row.updated_at.slice(0, 7) === month) spent += row.cost_usd;

@@ -167,6 +167,9 @@ test("the month's spend is this month's costs plus a full budget per running ses
         { status: 'done', cost_usd: 9, updated_at: '2026-11-30T23:59:59Z' }, // last month
         { status: 'researching', cost_usd: null, updated_at: '2026-11-20T00:00:00Z' },
         { status: 'researching', cost_usd: null, updated_at: '2026-12-15T00:00:00Z' },
+        // A runner's, on its owner's own subscription
+        { status: 'researching', cost_usd: null, updated_at: '2026-12-15T00:00:00Z', local: true },
+        { status: 'queued', cost_usd: null, updated_at: '2026-12-15T00:00:00Z' },
         { status: 'new', cost_usd: null, updated_at: '2026-12-15T00:00:00Z' }
     ];
     assert.equal(month_spend_usd(rows, 0.75, now), 0.4 + 1 + 0.75 * 2);

@@ -101,13 +101,20 @@ test('parse_answers reads an object, else {}', () => {
 
 test('items are counted by status, unknown as new', () => {
     assert.deepEqual(
-        count_by_status([{ status: 'done' }, { status: 'done' }, { status: 'odd' }, {}, { status: 'failed' }]),
-        { new: 2, researching: 0, done: 2, failed: 1 }
+        count_by_status([
+            { status: 'done' },
+            { status: 'done' },
+            { status: 'odd' },
+            {},
+            { status: 'failed' },
+            { status: 'queued' }
+        ]),
+        { new: 2, queued: 1, researching: 0, done: 2, failed: 1 }
     );
 });
 
-test('stored counts are read back only when all four are whole numbers', () => {
-    const counts = { new: 1, researching: 0, done: 3, failed: 2 };
+test('stored counts are read back only when every status is a whole number', () => {
+    const counts = { new: 1, queued: 0, researching: 0, done: 3, failed: 2 };
     assert.deepEqual(parse_counts(JSON.stringify(counts)), counts);
     assert.deepEqual(parse_counts(JSON.stringify({ ...counts, odd: 9 })), counts);
     for (const bad of [
@@ -117,7 +124,9 @@ test('stored counts are read back only when all four are whole numbers', () => {
         '[]',
         'null',
         '5',
-        JSON.stringify({ new: 1, researching: 0, done: 3 }),
+        JSON.stringify({ new: 1, queued: 0, researching: 0, done: 3 }),
+        // Counted before items could be queued: counted again
+        JSON.stringify({ new: 1, researching: 0, done: 3, failed: 2 }),
         JSON.stringify({ ...counts, done: -1 }),
         JSON.stringify({ ...counts, done: 1.5 }),
         JSON.stringify({ ...counts, done: '3' })
@@ -128,7 +137,7 @@ test('stored counts are read back only when all four are whole numbers', () => {
 
 test('stored counts are current until the items change or they get old', () => {
     const now = Date.parse('2026-12-03T12:00:00Z');
-    const counts = { new: 1, researching: 0, done: 3, failed: 2 };
+    const counts = { new: 1, queued: 0, researching: 0, done: 3, failed: 2 };
     const row = { item_counts: JSON.stringify(counts), counted_at: '2026-12-03T11:30:00Z' };
     assert.deepEqual(current_counts(row, now), counts);
     // Changed before the count

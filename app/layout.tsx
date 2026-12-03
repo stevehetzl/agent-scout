@@ -72,6 +72,11 @@ async function SignedIn() {
                 </span>
                 <span>{login}</span>
             </span>
+            {v.status === 'ok' && !v.user.demo && (
+                <Link href="/settings" className="btn-small">
+                    Settings
+                </Link>
+            )}
             <button className="btn-small">
                 {v.status === 'ok' && v.user.demo ? 'Leave the demo' : 'Sign out'}
             </button>

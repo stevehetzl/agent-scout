@@ -26,6 +26,8 @@ export const TABLES: Table[] = [
         // (lib/invokedb-source.ts): its name, the columns making an item's text (JSON array), the
         // field → column mapping for writing answers back (JSON object), and the user's API key and
         // the webhook's signing secret, both encrypted (lib/crypto.ts). Empty means not watching.
+        // `runner` is how its items are researched: `managed` (Managed Agents with the app's key;
+        // empty means managed too) or `local` (its owner's own runner, lib/runner.ts).
         // `demo` is 1 on the demo user's lists (scripts/seed-demo.mjs): read only, and never
         // researched, searched, written back or reached by a webhook
         name: 'docket_lists',
@@ -44,14 +46,17 @@ export const TABLES: Table[] = [
             s('invokedb_answer_columns'),
             s('invokedb_key'),
             s('invokedb_secret'),
+            s('runner'),
             n('demo')
         ]
     },
     {
-        // One thing to research. `status` is new, researching, done or failed; `answers` is JSON
-        // text, field name → value. `source_row_id` is the `_id` of the row in the list's watched
+        // One thing to research. `status` is new, queued (a `local` list's item, waiting for its
+        // owner's runner), researching, done or failed; `answers` is JSON text, field name → value. `source_row_id` is the `_id` of the row in the list's watched
         // InvokeDB table the item came from ('' for others); `writeback_error` says why its answers
-        // couldn't be written back to that row ('' when they were, or there was nothing to write)
+        // couldn't be written back to that row ('' when they were, or there was nothing to write).
+        // `claimed_at` is when a runner claimed it: a claim with no result for 30 minutes goes back
+        // to `queued`
         name: 'docket_items',
         columns: [
             s('list_id'),
@@ -65,7 +70,8 @@ export const TABLES: Table[] = [
             d('created_at'),
             d('updated_at'),
             s('source_row_id'),
-            s('writeback_error')
+            s('writeback_error'),
+            d('claimed_at')
         ]
     },
     {
@@ -95,6 +101,21 @@ export const TABLES: Table[] = [
         // still being handled, then its HTTP status, with `response` its JSON body
         name: 'docket_webhook_requests',
         columns: [s('list_id'), s('key'), s('claim'), n('status'), s('response'), d('created_at')]
+    },
+    {
+        // A token a user made for their runner (lib/runner.ts). Only its SHA-256 `token_hash` is
+        // stored; revoking deletes the row. `rate_window_at` and `rate_count` count its requests
+        // in the current minute, for the runner API's rate limit
+        name: 'docket_runner_tokens',
+        columns: [
+            s('user_id'),
+            s('name'),
+            s('token_hash'),
+            d('created_at'),
+            d('last_used_at'),
+            d('rate_window_at'),
+            n('rate_count')
+        ]
     },
     {
         // A search for items to add to a list (lib/discovery.ts): `request` is what to look for and
@@ -133,6 +154,7 @@ export const TABLE = {
     findings: 'docket_findings',
     users: 'docket_users',
     webhook_requests: 'docket_webhook_requests',
+    runner_tokens: 'docket_runner_tokens',
     discoveries: 'docket_discoveries',
     discovery_claims: 'docket_discovery_claims'
 } as const;
