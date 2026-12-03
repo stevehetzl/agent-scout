@@ -1,11 +1,12 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { owns } from './auth.ts';
+import { allowed_logins, is_allowed, owns } from './auth.ts';
 import {
     find_runner_token,
     get_item_for_research,
     get_items_with_status,
     get_runner_lists,
+    get_user_login,
     touch_runner_token,
     update_item,
     type Item,
@@ -49,6 +50,8 @@ export type RunnerResponse = {
 export type RunnerDeps = {
     db?: InvokeDB;
     now?: () => number;
+    /** Defaults to process.env (read: DOCKET_ALLOWED_LOGINS). */
+    env?: Record<string, string | undefined>;
     /** How answers are written back to a watched InvokeDB table (lib/write-back.ts). */
     write_back?: Omit<WriteBackDeps, 'db'>;
 };
@@ -75,13 +78,14 @@ function log_failure(what: string, e: unknown) {
 }
 
 /**
- * The token's owner, after counting the request against its rate limit. A response (401, 429 or
- * 503) when the request can't go on.
+ * The token's owner, if their login is still on DOCKET_ALLOWED_LOGINS, after counting the request
+ * against its rate limit. A response (401, 429 or 503) when the request can't go on.
  */
 async function authenticate(
     request: Request,
     store: InvokeDB,
-    now: number
+    now: number,
+    env: Record<string, string | undefined>
 ): Promise<{ ok: true; token: RunnerToken } | { ok: false; response: RunnerResponse }> {
     const sent = bearer_token(request.headers.get('authorization'));
     // A malformed token never reaches the database
@@ -94,6 +98,18 @@ async function authenticate(
         return { ok: false, response: UNAVAILABLE };
     }
     if (!token) return { ok: false, response: UNAUTHORIZED };
+    // A login taken off DOCKET_ALLOWED_LOGINS is shut out here too, as require_user does for the
+    // web app: its tokens stop working on the next request, and nothing is written for them
+    let login: string;
+    try {
+        login = await get_user_login(token.user_id, store);
+    } catch (e) {
+        log_failure('read the user', e);
+        return { ok: false, response: UNAVAILABLE };
+    }
+    if (!is_allowed(login, allowed_logins(env.DOCKET_ALLOWED_LOGINS))) {
+        return { ok: false, response: UNAUTHORIZED };
+    }
     const { allowed, next } = count_request(
         { window_at: token.rate_window_at, count: token.rate_count },
         now
@@ -173,7 +189,7 @@ async function claim_item(item: Item, store: InvokeDB, now: number): Promise<boo
 export async function handle_claim(request: Request, deps: RunnerDeps = {}): Promise<RunnerResponse> {
     const now = (deps.now ?? Date.now)();
     const store = deps.db ?? db();
-    const auth = await authenticate(request, store, now);
+    const auth = await authenticate(request, store, now, deps.env ?? process.env);
     if (!auth.ok) return auth.response;
     const body = await read_json(request);
     if (!body.ok) return body.response;
@@ -217,7 +233,7 @@ export async function handle_claim(request: Request, deps: RunnerDeps = {}): Pro
 export async function handle_result(request: Request, deps: RunnerDeps = {}): Promise<RunnerResponse> {
     const now = (deps.now ?? Date.now)();
     const store = deps.db ?? db();
-    const auth = await authenticate(request, store, now);
+    const auth = await authenticate(request, store, now, deps.env ?? process.env);
     if (!auth.ok) return auth.response;
     const body = await read_json(request);
     if (!body.ok) return body.response;

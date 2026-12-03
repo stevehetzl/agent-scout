@@ -95,10 +95,12 @@ function post(path: string, body: unknown, token: string | null = ALICE_TOKEN) {
     return new Request(`https://docket.test${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
 }
 
-const claim = (db: InvokeDB, n = 3, token: string | null = ALICE_TOKEN, now = NOW) =>
-    handle_claim(post('/api/runner/claim', { n }, token), { db, now: () => now });
-const result = (db: InvokeDB, body: unknown, token: string | null = ALICE_TOKEN, now = NOW) =>
-    handle_result(post('/api/runner/result', body, token), { db, now: () => now });
+const ENV: Record<string, string | undefined> = { DOCKET_ALLOWED_LOGINS: 'alice, Bob' };
+
+const claim = (db: InvokeDB, n = 3, token: string | null = ALICE_TOKEN, now = NOW, env = ENV) =>
+    handle_claim(post('/api/runner/claim', { n }, token), { db, now: () => now, env });
+const result = (db: InvokeDB, body: unknown, token: string | null = ALICE_TOKEN, now = NOW, env = ENV) =>
+    handle_result(post('/api/runner/result', body, token), { db, now: () => now, env });
 
 const item = (db: ReturnType<typeof fake_db>, item_id: string) =>
     db.tables.docket_items.find(r => r._id === item_id)!;
@@ -165,6 +167,26 @@ test('a missing, malformed, unknown or revoked token is refused and touches noth
     const res = await claim(db, 3, ALICE_TOKEN);
     assert.equal(res.status, 401);
     assert.equal(item(db, A1).status, 'queued');
+});
+
+test('a token whose user was taken off DOCKET_ALLOWED_LOGINS is refused and touches nothing', async () => {
+    const db = setup();
+    // Alice's runner claims an item while she is allowed in
+    assert.equal((await claim(db, 1)).status, 200);
+    assert.equal(item(db, A1).status, 'researching');
+    const writes = db.writes;
+    // Then her login is taken off the list: her token claims nothing and saves nothing
+    const without_alice = { DOCKET_ALLOWED_LOGINS: 'bob' };
+    assert.equal((await claim(db, 3, ALICE_TOKEN, NOW, without_alice)).status, 401);
+    const res = await result(db, { item_id: A1, text: RESULT_TEXT }, ALICE_TOKEN, NOW, without_alice);
+    assert.equal(res.status, 401);
+    assert.equal(db.writes, writes);
+    assert.equal(item(db, A1).status, 'researching');
+    assert.equal(item(db, A2).status, 'queued');
+    assert.equal(db.tables.docket_findings.length, 0);
+    // An empty allow-list lets nobody in; Bob, still on the list, is unaffected
+    assert.equal((await claim(db, 3, BOB_TOKEN, NOW, {})).status, 401);
+    assert.equal((await claim(db, 3, BOB_TOKEN, NOW, without_alice)).status, 200);
 });
 
 test("a result for someone else's item, or a managed list's, is refused", async () => {
