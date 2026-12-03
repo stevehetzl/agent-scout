@@ -5,7 +5,9 @@ import { is_row_id } from './ids.ts';
 import { db, type InvokeDB, type Row } from './invokedb.ts';
 import {
     count_by_status,
+    current_counts,
     item_status,
+    ITEM_STATUSES,
     parse_answers,
     type ItemStatus,
     type ListInput
@@ -100,27 +102,68 @@ function to_finding(row: Row): Finding {
 const by_id = (id: string) => [{ column: '_id', op: 'eq', value: id }];
 const newest_first = [{ column: 'created_at', dir: 'desc' as const }];
 
-/** The user's lists, newest first, with how many items each has by status. */
+function why(e: unknown): string {
+    // InvokeDB errors never contain the key
+    return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * The user's lists, newest first, with how many items each has by status. The counts stored on
+ * each list row are used while they're current (lib/lists.ts current_counts); a list whose items
+ * changed since is counted again, reading only its own items, and the new counts are saved.
+ */
 export async function get_lists(user_id: string, client: InvokeDB = db()): Promise<ListSummary[]> {
     if (!user_id) return [];
-    const [rows, items] = await Promise.all([
-        client.query_all(TABLE.lists, {
-            filters: [{ column: 'user_id', op: 'eq', value: user_id }],
-            sort: newest_first
-        }),
-        client.query_all(TABLE.items, { fields: ['list_id', 'status'] })
-    ]);
-    // The filter is the database's; the check is ours, so a list never shows up for another user
-    const lists = rows.map(to_list).filter(list => owns(user_id, list));
-    const by_list = new Map<string, Row[]>();
-    for (const item of items) {
-        const id = str(item.list_id);
-        by_list.set(id, [...(by_list.get(id) ?? []), item]);
-    }
-    return lists.map(list => {
-        const its = by_list.get(list.id) ?? [];
-        return { ...list, counts: count_by_status(its), total: its.length };
+    const rows = await client.query_all(TABLE.lists, {
+        filters: [{ column: 'user_id', op: 'eq', value: user_id }],
+        sort: newest_first
     });
+    const now = Date.now();
+    // The filter is the database's; the check is ours, so a list never shows up for another user
+    const mine = rows.filter(row => owns(user_id, to_list(row)));
+    return Promise.all(
+        mine.map(async row => {
+            const list = to_list(row);
+            const counts = current_counts(row, now) ?? (await count_items(list.id, client));
+            const total = ITEM_STATUSES.reduce((sum, s) => sum + counts[s], 0);
+            return { ...list, counts, total };
+        })
+    );
+}
+
+/** Counts a list's items by status and saves the counts on the list (a failed save is logged). */
+async function count_items(list_id: string, client: InvokeDB): Promise<Record<ItemStatus, number>> {
+    // Taken before reading, so a change landing during the read is newer than the count
+    const counted_at = new Date().toISOString();
+    const items = await client.query_all(TABLE.items, {
+        filters: [{ column: 'list_id', op: 'eq', value: list_id }],
+        fields: ['list_id', 'status']
+    });
+    const counts = count_by_status(items.filter(item => item.list_id === list_id));
+    try {
+        await client.update(TABLE.lists, [
+            { _id: list_id, item_counts: JSON.stringify(counts), counted_at }
+        ]);
+    } catch (e) {
+        console.error(`data: saving the item counts of list ${list_id}:`, why(e));
+    }
+    return counts;
+}
+
+/**
+ * Records on a list that its items changed, so the home page counts them again. Called after the
+ * change is saved; a failed save is logged, not thrown (the counts catch up within
+ * MAX_COUNT_AGE_MS), so it never turns a saved change into an error.
+ */
+async function mark_items_changed(list_id: string, client: InvokeDB): Promise<void> {
+    if (!list_id) return;
+    try {
+        await client.update(TABLE.lists, [
+            { _id: list_id, items_changed_at: new Date().toISOString() }
+        ]);
+    } catch (e) {
+        console.error(`data: marking the items of list ${list_id} changed:`, why(e));
+    }
 }
 
 /**
@@ -185,16 +228,21 @@ export async function add_items(
     client: InvokeDB = db()
 ): Promise<void> {
     const now = new Date().toISOString();
-    await client.insert(
-        TABLE.items,
-        inputs.map(input => ({
-            list_id: list.id,
-            input,
-            status: 'new',
-            created_at: now,
-            updated_at: now
-        }))
-    );
+    try {
+        await client.insert(
+            TABLE.items,
+            inputs.map(input => ({
+                list_id: list.id,
+                input,
+                status: 'new',
+                created_at: now,
+                updated_at: now
+            }))
+        );
+    } finally {
+        // Even when the insert failed part-way: some rows may have been saved
+        if (inputs.length) await mark_items_changed(list.id, client);
+    }
 }
 
 /** An item's findings (the item from get_item), oldest first. */
@@ -279,21 +327,25 @@ export type ItemChanges = Partial<{
     error: string;
 }>;
 
-/** Changes an item's research columns (answers as JSON text) and its updated_at. */
+/**
+ * Changes an item's research columns (answers as JSON text) and its updated_at. A status change
+ * also marks the item's list changed, so its counts on the home page are counted again.
+ */
 export async function update_item(
-    id: string,
+    item: Pick<Item, 'id' | 'list_id'>,
     changes: ItemChanges,
     client: InvokeDB = db()
 ): Promise<void> {
     const { answers, ...rest } = changes;
     await client.update(TABLE.items, [
         {
-            _id: id,
+            _id: item.id,
             ...rest,
             ...(answers === undefined ? {} : { answers: JSON.stringify(answers) }),
             updated_at: new Date().toISOString()
         }
     ]);
+    if (changes.status !== undefined) await mark_items_changed(item.list_id, client);
 }
 
 /**

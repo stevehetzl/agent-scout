@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import { parse_field_lines, parse_fields } from '../lib/fields.ts';
 import {
     count_by_status,
+    current_counts,
+    MAX_COUNT_AGE_MS,
     parse_answers,
+    parse_counts,
     parse_item_lines,
     validate_list_form
 } from '../lib/lists.ts';
@@ -101,6 +104,53 @@ test('items are counted by status, unknown as new', () => {
         count_by_status([{ status: 'done' }, { status: 'done' }, { status: 'odd' }, {}, { status: 'failed' }]),
         { new: 2, researching: 0, done: 2, failed: 1 }
     );
+});
+
+test('stored counts are read back only when all four are whole numbers', () => {
+    const counts = { new: 1, researching: 0, done: 3, failed: 2 };
+    assert.deepEqual(parse_counts(JSON.stringify(counts)), counts);
+    assert.deepEqual(parse_counts(JSON.stringify({ ...counts, odd: 9 })), counts);
+    for (const bad of [
+        undefined,
+        '',
+        '{',
+        '[]',
+        'null',
+        '5',
+        JSON.stringify({ new: 1, researching: 0, done: 3 }),
+        JSON.stringify({ ...counts, done: -1 }),
+        JSON.stringify({ ...counts, done: 1.5 }),
+        JSON.stringify({ ...counts, done: '3' })
+    ]) {
+        assert.equal(parse_counts(bad), null, String(bad));
+    }
+});
+
+test('stored counts are current until the items change or they get old', () => {
+    const now = Date.parse('2026-12-03T12:00:00Z');
+    const counts = { new: 1, researching: 0, done: 3, failed: 2 };
+    const row = { item_counts: JSON.stringify(counts), counted_at: '2026-12-03T11:30:00Z' };
+    assert.deepEqual(current_counts(row, now), counts);
+    // Changed before the count
+    assert.deepEqual(current_counts({ ...row, items_changed_at: '2026-12-03T11:29:59Z' }, now), counts);
+    // Changed at or after it
+    assert.equal(current_counts({ ...row, items_changed_at: '2026-12-03T11:30:00Z' }, now), null);
+    assert.equal(current_counts({ ...row, items_changed_at: '2026-12-03T11:45:00Z' }, now), null);
+    assert.equal(current_counts({ ...row, items_changed_at: 'garbage' }, now), null);
+    // Never counted, unreadable, too old, or from the future
+    assert.equal(current_counts({}, now), null);
+    assert.equal(current_counts({ ...row, item_counts: '{' }, now), null);
+    assert.equal(current_counts({ ...row, counted_at: undefined }, now), null);
+    assert.equal(current_counts({ ...row, counted_at: 'garbage' }, now), null);
+    assert.equal(
+        current_counts({ ...row, counted_at: new Date(now - MAX_COUNT_AGE_MS).toISOString() }, now),
+        null
+    );
+    assert.deepEqual(
+        current_counts({ ...row, counted_at: new Date(now - MAX_COUNT_AGE_MS + 1).toISOString() }, now),
+        counts
+    );
+    assert.equal(current_counts({ ...row, counted_at: '2026-12-03T12:00:01Z' }, now), null);
 });
 
 test('the schema has the tables the app uses', () => {

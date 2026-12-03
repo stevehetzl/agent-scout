@@ -89,13 +89,15 @@ export const CLAIM_PREFIX = 'claim:';
  * token is still there goes on. InvokeDB has no conditional update, so this narrows the window for
  * a double start to two requests reading and writing within the same moment; it can't close it.
  */
-async function claim(item_id: string, db: InvokeDB): Promise<boolean> {
+async function claim(item_id: string, db: InvokeDB): Promise<Item | null> {
     const before = await get_item_for_research(item_id, db);
-    if (!before || before.item.status !== 'new') return false;
+    if (!before || before.item.status !== 'new') return null;
     const token = CLAIM_PREFIX + randomUUID();
-    await update_item(item_id, { status: 'researching', session_id: token, error: '' }, db);
+    await update_item(before.item, { status: 'researching', session_id: token, error: '' }, db);
     const after = await get_item_for_research(item_id, db);
-    return after?.item.status === 'researching' && after.item.session_id === token;
+    return after?.item.status === 'researching' && after.item.session_id === token
+        ? before.item
+        : null;
 }
 
 /**
@@ -119,7 +121,8 @@ export async function start_research(
     }
     const budget = session_budget(env.SCOUT_ITEM_BUDGET_USD);
 
-    if (!(await claim(item.id, db))) return false; // another request has it
+    const claimed = await claim(item.id, db);
+    if (!claimed) return false; // another request has it
     let session_id: string;
     try {
         const session = await client.beta.sessions.create({
@@ -138,14 +141,14 @@ export async function start_research(
     } catch (e) {
         console.error(`research: starting item ${item.id}:`, why(e));
         await update_item(
-            item.id,
+            claimed,
             { status: 'new', error: 'The research could not be started. Try again in a moment.' },
             db
         );
         return false;
     }
     try {
-        await update_item(item.id, { session_id }, db);
+        await update_item(claimed, { session_id }, db);
     } catch (e) {
         // The session runs anyway and the webhook finds the item by the session's metadata
         console.error(`research: saving session ${session_id} on item ${item.id}:`, why(e));
@@ -233,7 +236,7 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
     const cost = outcome.cost_usd === null ? {} : { cost_usd: outcome.cost_usd };
     if (outcome.kind === 'failed') {
         await update_item(
-            item.id,
+            item,
             { status: 'failed', session_id: session.id, error: outcome.reason, ...cost },
             db
         );
@@ -243,7 +246,7 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
     // the webhook is answered with an error, and the next delivery saves it all again.
     await replace_findings(item, outcome.result.findings, db);
     await update_item(
-        item.id,
+        item,
         {
             status: 'done',
             session_id: session.id,
