@@ -243,6 +243,7 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
             { status: 'failed', session_id: session.id, error: outcome.reason, ...cost },
             db
         );
+        await continue_watched_list(found.list, given);
         return 'failed';
     }
     // Findings first, then the status: if saving stops half-way the item is still `researching`,
@@ -263,7 +264,23 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
     // An item from a watched InvokeDB table gets its answers written back to its row. Only once
     // `done` is saved, and a failure is noted on the item without failing it
     await write_back(item, found.list, outcome.result.answers, { ...given.write_back, db });
+    await continue_watched_list(found.list, given);
     return 'done';
+}
+
+/**
+ * A list watching an InvokeDB table has nobody clicking Research: one delivery can add more rows
+ * than start_next_batch starts at once, and items the monthly cap held back wait too. So each of
+ * its sessions that finishes starts the list's next batch (still within the cap), until no `new`
+ * item is left. A failure here is logged and never fails the event: the item's outcome is saved.
+ */
+async function continue_watched_list(list: List | null, given: ResearchDeps) {
+    if (!list?.source) return;
+    try {
+        await start_next_batch(list, given);
+    } catch (e) {
+        console.error(`research: starting the next items of list ${list.id}:`, why(e));
+    }
 }
 
 /**

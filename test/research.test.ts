@@ -445,6 +445,68 @@ test('a failed write-back is noted on the item, which is still done', async () =
     assert.match(String(item.writeback_error), /refused the API key \(HTTP 401\)/);
 });
 
+/** A watched list: I1 is researching, and `waiting` more items from the table are still `new`. */
+function watched_list(waiting: number, extra: Record<string, unknown> = {}) {
+    const db = one_item('researching', { source_row_id: 'row_0' });
+    Object.assign(db.tables.docket_lists[0], { invokedb_table: 'leads', ...extra });
+    for (let i = 1; i <= waiting; i++) {
+        db.tables.docket_items.push({
+            _id: `W${i}`,
+            list_id: 'L1',
+            input: `Row ${i}`,
+            status: 'new',
+            session_id: '',
+            source_row_id: `row_${i}`,
+            created_at: String(i + 1).padStart(3, '0')
+        });
+    }
+    return db;
+}
+
+test('a finished session of a watched list starts the next batch of its waiting rows', async () => {
+    const db = watched_list(12);
+    const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
+    assert.equal(await handle_session_event(idled(), { client, db, env }), 'done');
+    assert.equal(db.tables.docket_items[0].status, 'done');
+    const statuses = db.tables.docket_items.slice(1).map(i => i.status);
+    assert.equal(statuses.filter(s => s === 'researching').length, 10);
+    assert.equal(statuses.filter(s => s === 'new').length, 2);
+    assert.equal(client.created.length, 10);
+    // A second delivery of the same event starts nothing more
+    assert.equal(await handle_session_event(idled(), { client, db, env }), 'duplicate');
+    assert.equal(client.created.length, 10);
+});
+
+test('a failed session of a watched list also starts the next waiting row', async () => {
+    const db = watched_list(1);
+    const client = fake_client({ events: finished('not json') });
+    assert.equal(await handle_session_event(idled(), { client, db, env }), 'failed');
+    assert.equal(db.tables.docket_items[1].status, 'researching');
+    assert.equal(client.created.length, 1);
+});
+
+test('a finished session of a list that watches no table starts nothing else', async () => {
+    const db = one_item();
+    db.tables.docket_items.push({ _id: 'W1', list_id: 'L1', input: 'Other', status: 'new', created_at: '2' });
+    const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
+    assert.equal(await handle_session_event(idled(), { client, db, env }), 'done');
+    assert.equal(db.tables.docket_items[1].status, 'new');
+    assert.equal(client.created.length, 0);
+});
+
+test('the next batch of a watched list stays within the monthly cap', async () => {
+    const db = watched_list(3);
+    const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
+    // The cap leaves nothing for new sessions
+    const capped_env = { ...env, DOCKET_MONTHLY_CAP_USD: '0.5' };
+    assert.equal(await handle_session_event(idled(), { client, db, env: capped_env }), 'done');
+    assert.deepEqual(
+        db.tables.docket_items.slice(1).map(i => i.status),
+        ['new', 'new', 'new']
+    );
+    assert.equal(client.created.length, 0);
+});
+
 test('the same event delivered twice saves the findings once', async () => {
     const db = one_item();
     const client = fake_client({ events: finished(JSON.stringify(RESULT)) });
