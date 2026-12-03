@@ -1,4 +1,5 @@
 import 'server-only';
+import { DEMO_READ_ONLY } from './auth.ts';
 import { get_item, get_items, get_list, update_item, type Item, type List } from './data.ts';
 import { db as default_db } from './invokedb.ts';
 import { start_next_batch, type ResearchDeps } from './research.ts';
@@ -33,6 +34,7 @@ async function reset_and_start(
     items: Item[],
     given: ResearchDeps
 ): Promise<RetryResult> {
+    if (list.demo) return { ok: false, error: DEMO_READ_ONLY };
     const reset = await reset_failed(items, given);
     if (reset === 0) return { ok: true, reset, started: 0, waiting: 0, capped: false };
     const { started, waiting, capped } = await start_next_batch(list, given);

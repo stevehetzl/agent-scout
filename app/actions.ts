@@ -21,11 +21,12 @@ import { validate_source_form } from '@/lib/invokedb-source';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
 import { start_next_batch } from '@/lib/research';
 import { retry_failed_items, retry_item, type RetryResult } from '@/lib/retry';
-import { end_session, require_user } from '@/lib/session';
+import { end_session, require_writer } from '@/lib/session';
 import { new_webhook_token } from '@/lib/webhook';
 
-// Every action that touches lists starts with require_user(): an action is a public endpoint,
-// whatever page its form is on.
+// Every action that touches lists starts with require_writer(): an action is a public endpoint,
+// whatever page its form is on. It refuses a demo session (read only) before anything else runs;
+// test/demo.test.ts calls every action here as the demo and expects that refusal.
 
 export type FormState = {
     errors: string[];
@@ -47,7 +48,7 @@ function log_failure(what: string, e: unknown) {
 }
 
 export async function create_list_action(_prev: FormState, form: FormData): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = {
         name: text(form, 'name'),
         brief: text(form, 'brief'),
@@ -120,7 +121,7 @@ export async function find_items_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = { request: text(form, 'request'), count: text(form, 'count') };
     const checked = validate_discovery_form(values);
     if (!checked.ok) return { errors: checked.errors, values };
@@ -151,7 +152,7 @@ export async function add_suggestions_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const picked = form
         .getAll('pick')
         .map(v => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : -1));
@@ -190,7 +191,7 @@ export async function add_suggestions_action(
 
 /** Puts the waiting suggestions away without adding any. */
 export async function dismiss_suggestions_action(list_id: string, discovery_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     try {
         const list = await get_list(list_id, user.id);
         if (!list) return { errors: ['That list no longer exists.'] };
@@ -214,7 +215,7 @@ export async function update_list_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = { name: text(form, 'name'), brief: text(form, 'brief'), fields: text(form, 'fields') };
     let result: EditListResult;
     try {
@@ -243,7 +244,7 @@ export async function add_items_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     const values = { items: text(form, 'items') };
     const checked = parse_item_lines(values.items);
     if (!checked.ok) return { errors: checked.errors, values };
@@ -319,7 +320,7 @@ async function research_next(list: List): Promise<string> {
 
 /** The Research button: starts the next batch of the list's new items. */
 export async function research_action(list_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     let list: List | null;
     try {
         list = await get_list(list_id, user.id);
@@ -366,19 +367,19 @@ async function retry(what: string, run: () => Promise<RetryResult>): Promise<For
 
 /** The Retry button on a failed item: back to `new`, then the list's next batch starts. */
 export async function retry_item_action(item_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     return retry('retry item', () => retry_item(item_id, user.id));
 }
 
 /** The Retry failed button: the list's failed items (at most 10) back to `new`, then research. */
 export async function retry_failed_action(list_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     return retry('retry failed items', () => retry_failed_items(list_id, user.id));
 }
 
 /** Gives the list a new webhook token (or its first one): the old URL stops working at once. */
 export async function rotate_webhook_token_action(list_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     try {
         const list = await get_list(list_id, user.id);
         if (!list) return { errors: ['That list no longer exists.'] };
@@ -401,7 +402,7 @@ export async function save_invokedb_source_action(
     _prev: FormState,
     form: FormData
 ): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     // Never the key or the secret: they aren't given back to the browser, even after an error
     const values = {
         table: text(form, 'table'),
@@ -486,7 +487,7 @@ export async function save_invokedb_source_action(
 
 /** Stops the list watching its InvokeDB table, and forgets the key and the secret. */
 export async function disconnect_invokedb_action(list_id: string): Promise<FormState> {
-    const user = await require_user();
+    const user = await require_writer();
     try {
         const list = await get_list(list_id, user.id);
         if (!list) return { errors: ['That list no longer exists.'] };

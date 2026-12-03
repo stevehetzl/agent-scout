@@ -35,22 +35,26 @@ async function YourLists() {
                         Lists<span className="count">{lists.length}</span>
                     </h2>
                 </div>
-                <Lists lists={lists} />
+                <Lists lists={lists} demo={!!user.demo} />
             </section>
-            <section className="section card" aria-labelledby="new-list-heading">
-                <h2 id="new-list-heading">New list</h2>
-                <p className="card-sub">
-                    Name it and say what to find out about each item. Optionally, describe what to
-                    look for and an agent suggests the items.
-                </p>
-                <NewListForm />
-            </section>
+            {/* The demo is read only: no new lists */}
+            {!user.demo && (
+                <section className="section card" aria-labelledby="new-list-heading">
+                    <h2 id="new-list-heading">New list</h2>
+                    <p className="card-sub">
+                        Name it and say what to find out about each item. Optionally, describe what
+                        to look for and an agent suggests the items.
+                    </p>
+                    <NewListForm />
+                </section>
+            )}
         </>
     );
 }
 
-function Lists({ lists }: { lists: ListSummary[] }) {
+function Lists({ lists, demo }: { lists: ListSummary[]; demo: boolean }) {
     if (!lists.length) {
+        if (demo) return <Empty title="No sample lists yet">The demo hasn&apos;t been set up.</Empty>;
         return (
             <Empty title="No lists yet">
                 Make one below: give it a name and what to find out, then add the items.

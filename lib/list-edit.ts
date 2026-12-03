@@ -1,4 +1,5 @@
 import 'server-only';
+import { DEMO_READ_ONLY } from './auth.ts';
 import { get_list, update_list } from './data.ts';
 import { reconcile_answer_columns } from './invokedb-source.ts';
 import { db, type InvokeDB } from './invokedb.ts';
@@ -34,6 +35,7 @@ export async function edit_list(
     if (!checked.ok) return checked;
     const list = await get_list(list_id, user_id, client);
     if (!list) return { ok: false, errors: ['That list no longer exists.'] };
+    if (list.demo) return { ok: false, errors: [DEMO_READ_ONLY] };
     const old_mapping = list.source?.answer_columns ?? {};
     const { answer_columns, dropped } = reconcile_answer_columns(old_mapping, checked.value.fields);
     const changed = JSON.stringify(answer_columns) !== JSON.stringify(old_mapping);

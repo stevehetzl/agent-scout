@@ -32,7 +32,8 @@ Layout:
   `import 'server-only'`. Keep pure logic (parsing, validation, prompt building, mapping the
   agent's output) in its own modules so it can be tested without the network.
 - `test/`: `node --test` tests, `*.test.ts` (Node strips the types; import with the `.ts`
-  extension).
+  extension). `test/support/` makes the app's `@/` and `next/*` imports resolve, so a test can
+  import server actions with `next/headers` mocked (`mock.module`).
 - `scripts/`: setup scripts run by hand (e.g. creating the Managed Agents agent).
 - `docs/PLAN.md`: the plan.
 
@@ -66,6 +67,12 @@ npm ci, then npm run lint, npm run typecheck, npm test and npm run build
   never saves findings twice or starts a second session.
 - **The Managed Agents agent is created once** (a script) and updated, never created per
   request; its id comes from `DOCKET_AGENT_ID`.
+- **The demo is read only.** A new server action or route that writes, or that starts research or
+  a search, must refuse a demo session: actions start with `require_writer()` (lib/session.ts),
+  never `require_user()`; anything else calls `assert_not_demo(user)` (lib/auth.ts). Code that
+  starts research, a search, a write-back or takes webhook deliveries leaves a demo list
+  (`list.demo`) alone. `test/demo.test.ts` calls every exported action as the demo: add a new
+  action there.
 - A new environment variable goes in `.env.example` with a comment.
 
 ## How work is tracked

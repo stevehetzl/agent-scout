@@ -44,6 +44,11 @@ export type List = {
      * pass them to a client component.
      */
     source: InvokeDBSource | null;
+    /**
+     * One of the demo user's lists (`demo` 1): read only. Research, searches, write-back and the
+     * webhooks leave it alone, whatever its items' statuses.
+     */
+    demo: boolean;
 };
 export type ListSummary = List & { counts: Record<ItemStatus, number>; total: number };
 export type Item = {
@@ -83,7 +88,8 @@ function to_list(row: Row): List {
         fields: parse_fields(row.fields),
         webhook_token: str(row.webhook_token),
         created_at: str(row.created_at),
-        source: to_source(row)
+        source: to_source(row),
+        demo: row.demo === 1
     };
 }
 
@@ -153,15 +159,24 @@ export async function get_lists(user_id: string, client: InvokeDB = db()): Promi
     return Promise.all(
         mine.map(async row => {
             const list = to_list(row);
-            const counts = current_counts(row, now) ?? (await count_items(list.id, client));
+            // A demo list is never written, not even its counts: they're counted on each view
+            const counts =
+                current_counts(row, now) ?? (await count_items(list.id, client, !list.demo));
             const total = ITEM_STATUSES.reduce((sum, s) => sum + counts[s], 0);
             return { ...list, counts, total };
         })
     );
 }
 
-/** Counts a list's items by status and saves the counts on the list (a failed save is logged). */
-async function count_items(list_id: string, client: InvokeDB): Promise<Record<ItemStatus, number>> {
+/**
+ * Counts a list's items by status and, if `save`, saves the counts on the list (a failed save is
+ * logged).
+ */
+async function count_items(
+    list_id: string,
+    client: InvokeDB,
+    save: boolean
+): Promise<Record<ItemStatus, number>> {
     // Taken before reading, so a change landing during the read is newer than the count
     const counted_at = new Date().toISOString();
     const items = await client.query_all(TABLE.items, {
@@ -169,6 +184,7 @@ async function count_items(list_id: string, client: InvokeDB): Promise<Record<It
         fields: ['list_id', 'status']
     });
     const counts = count_by_status(items.filter(item => item.list_id === list_id));
+    if (!save) return counts;
     try {
         await client.update(TABLE.lists, [
             { _id: list_id, item_counts: JSON.stringify(counts), counted_at }
@@ -344,6 +360,20 @@ export async function upsert_user(
         await client.update(TABLE.users, [{ _id: row._id, login: user.login }]);
     }
     return row._id;
+}
+
+/**
+ * The shared demo user (`demo` 1, made by scripts/seed-demo.mjs) for See the demo, or null when
+ * the demo isn't set up. The oldest one if there are several. Only reads.
+ */
+export async function get_demo_user(client: InvokeDB = db()): Promise<{ id: string; login: string } | null> {
+    const rows = await client.query_all(TABLE.users, {
+        filters: [{ column: 'demo', op: 'eq', value: 1 }],
+        sort: [{ column: 'created_at', dir: 'asc' }]
+    });
+    // The filter is the database's; the check is ours
+    const row = rows.find(r => r.demo === 1);
+    return row ? { id: row._id, login: str(row.login) || 'demo' } : null;
 }
 
 /** Up to `limit` of a list's items still `new`, oldest first: the next ones to research. */

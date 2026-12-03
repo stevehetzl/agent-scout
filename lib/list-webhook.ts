@@ -113,7 +113,8 @@ export async function handle_list_webhook(
         log_failure('read the list', e);
         return UNAVAILABLE;
     }
-    if (!list || !token_matches(token, list.webhook_token)) return UNAUTHORIZED;
+    // A demo list takes no items, whatever its token: refused like a wrong one
+    if (!list || list.demo || !token_matches(token, list.webhook_token)) return UNAUTHORIZED;
 
     // 2. The request: its Idempotency-Key and its body
     const key = idempotency_key(request.headers);

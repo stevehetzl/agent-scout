@@ -174,6 +174,7 @@ test('the schema has the tables the app uses', () => {
     const users = TABLES.find(t => t.name === 'docket_users');
     assert.deepEqual(
         users?.columns.map(c => `${c.name}:${c.type}`),
-        ['github_id:number', 'login:string', 'created_at:date']
+        ['github_id:number', 'login:string', 'created_at:date', 'demo:number']
     );
+    assert.equal(lists?.columns.find(c => c.name === 'demo')?.type, 'number');
 });
