@@ -10,6 +10,7 @@ import {
     verify_session,
     type SessionUser
 } from '../lib/auth.ts';
+import { month_spend } from '../lib/agent-client.ts';
 import { encrypt } from '../lib/crypto.ts';
 import { get_demo_user, get_list, get_lists } from '../lib/data.ts';
 import { demo_data_errors, seed_demo, type DemoData } from '../lib/demo-seed.ts';
@@ -513,6 +514,37 @@ test('seeding makes the demo user and its lists, and seeding again resets them',
     assert.ok(lists.every(l => l.demo));
     assert.equal(lists[0].name, DATA.lists[0].name, 'the first list in the data shows first');
     assert.deepEqual(db.writes, []);
+});
+
+test("the demo's sample costs and researching items don't count toward the monthly cap", async () => {
+    const MINE = '64b000000000000000000001';
+    const db = fake_db({
+        docket_users: [{ _id: '64a000000000000000000001', github_id: 42, login: 'alice', created_at: '2026-01-01' }],
+        docket_lists: [{ _id: MINE, user_id: '64a000000000000000000001', name: 'Mine', brief: 'b' }],
+        docket_items: [
+            {
+                _id: '64c000000000000000000001',
+                list_id: MINE,
+                input: 'Real',
+                status: 'done',
+                cost_usd: 0.4,
+                updated_at: new Date().toISOString()
+            },
+            { _id: '64c000000000000000000002', list_id: MINE, input: 'Busy', status: 'researching' }
+        ],
+        docket_findings: [],
+        docket_discoveries: [],
+        docket_discovery_claims: [],
+        docket_webhook_requests: []
+    });
+    const env = { DOCKET_ITEM_BUDGET_USD: '1', DOCKET_MONTHLY_CAP_USD: '50' };
+    const before = await month_spend({ db, env });
+    assert.equal(before.spent, 0.4 + 1);
+    await seed_demo(db, DATA, Date.now());
+    // The seed did add costs this month and researching items, on the demo lists
+    assert.ok(db.tables.docket_items.some(i => i.status === 'researching' && i.list_id !== MINE));
+    assert.ok(db.tables.docket_items.some(i => typeof i.cost_usd === 'number' && i.list_id !== MINE));
+    assert.deepEqual(await month_spend({ db, env }), before);
 });
 
 test('seeding refuses data that is not valid, before writing anything', async () => {

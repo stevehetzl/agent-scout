@@ -444,21 +444,28 @@ export async function update_item(
 
 /**
  * Every item's status, cost and last change, across all users: what the monthly spending cap
- * (lib/research.ts) is checked against, since the cap is the app's, not one user's.
+ * (lib/research.ts) is checked against, since the cap is the app's, not one user's. Demo lists'
+ * rows are left out: their costs and statuses are sample data, not spending.
  */
 export async function get_spend_rows(client: InvokeDB = db()): Promise<SpendRow[]> {
-    const [items, discoveries] = await Promise.all([
-        client.query_all(TABLE.items, { fields: ['status', 'cost_usd', 'updated_at'] }),
-        client.query_all(TABLE.discoveries, { fields: ['status', 'cost_usd', 'finished_at'] })
+    const [items, discoveries, demo_lists] = await Promise.all([
+        client.query_all(TABLE.items, { fields: ['list_id', 'status', 'cost_usd', 'updated_at'] }),
+        client.query_all(TABLE.discoveries, { fields: ['list_id', 'status', 'cost_usd', 'finished_at'] }),
+        client.query_all(TABLE.lists, {
+            filters: [{ column: 'demo', op: 'eq', value: 1 }],
+            fields: ['demo']
+        })
     ]);
+    const demo = new Set(demo_lists.filter(row => row.demo === 1).map(row => row._id));
+    const real = (row: Row) => !demo.has(str(row.list_id));
     return [
-        ...items.map(row => ({
+        ...items.filter(real).map(row => ({
             kind: 'item' as const,
             status: str(row.status),
             cost_usd: cost(row.cost_usd),
             updated_at: str(row.updated_at)
         })),
-        ...discoveries.map(row => ({
+        ...discoveries.filter(real).map(row => ({
             kind: 'discovery' as const,
             status: str(row.status),
             cost_usd: cost(row.cost_usd),
