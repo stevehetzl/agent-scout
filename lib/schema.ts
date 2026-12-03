@@ -21,7 +21,11 @@ export const TABLES: Table[] = [
         // the list's webhook URL (32 random bytes, base64url); empty means the URL is off.
         // `item_counts` is JSON text, status → how many items have it, as counted at `counted_at`;
         // `items_changed_at` is when an item was last added or changed status. The home page
-        // recounts a list only when its counts are older than that change (lib/lists.ts)
+        // recounts a list only when its counts are older than that change (lib/lists.ts).
+        // `invokedb_*` is the table in the user's own InvokeDB account the list watches
+        // (lib/invokedb-source.ts): its name, the columns making an item's text (JSON array), the
+        // field → column mapping for writing answers back (JSON object), and the user's API key and
+        // the webhook's signing secret, both encrypted (lib/crypto.ts). Empty means not watching
         name: 'docket_lists',
         columns: [
             s('user_id'),
@@ -32,12 +36,19 @@ export const TABLES: Table[] = [
             d('created_at'),
             s('item_counts'),
             d('counted_at'),
-            d('items_changed_at')
+            d('items_changed_at'),
+            s('invokedb_table'),
+            s('invokedb_input_columns'),
+            s('invokedb_answer_columns'),
+            s('invokedb_key'),
+            s('invokedb_secret')
         ]
     },
     {
         // One thing to research. `status` is new, researching, done or failed; `answers` is JSON
-        // text, field name → value
+        // text, field name → value. `source_row_id` is the `_id` of the row in the list's watched
+        // InvokeDB table the item came from ('' for others); `writeback_error` says why its answers
+        // couldn't be written back to that row ('' when they were, or there was nothing to write)
         name: 'docket_items',
         columns: [
             s('list_id'),
@@ -49,7 +60,9 @@ export const TABLES: Table[] = [
             n('cost_usd'),
             s('error'),
             d('created_at'),
-            d('updated_at')
+            d('updated_at'),
+            s('source_row_id'),
+            s('writeback_error')
         ]
     },
     {

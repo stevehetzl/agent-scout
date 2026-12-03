@@ -45,6 +45,7 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
                         {item.cost_usd !== null && (
                             <span>Research cost: ${item.cost_usd.toFixed(2)} (list price)</span>
                         )}
+                        {item.source_row_id && <span>From InvokeDB row {item.source_row_id}</span>}
                     </div>
                 </div>
             </div>
@@ -59,6 +60,13 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
                             </a>
                         </p>
                     )}
+                </div>
+            )}
+
+            {item.writeback_error && (
+                <div className="callout callout-danger" role="alert">
+                    <p>{item.writeback_error}</p>
+                    <p>The research itself is done; its answers are below.</p>
                 </div>
             )}
 

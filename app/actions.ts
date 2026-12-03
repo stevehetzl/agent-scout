@@ -2,8 +2,18 @@
 
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { add_items, create_list, get_list, set_webhook_token, type List } from '@/lib/data';
-import { InvokeDBError } from '@/lib/invokedb';
+import { decrypt, encrypt, encryption_key } from '@/lib/crypto';
+import {
+    add_items,
+    create_list,
+    get_list,
+    set_invokedb_source,
+    set_webhook_token,
+    type List,
+    type SourceSettings
+} from '@/lib/data';
+import { InvokeDB, InvokeDBError } from '@/lib/invokedb';
+import { validate_source_form } from '@/lib/invokedb-source';
 import { parse_item_lines, validate_list_form } from '@/lib/lists';
 import { start_next_batch } from '@/lib/research';
 import { end_session, require_user } from '@/lib/session';
@@ -166,6 +176,117 @@ export async function rotate_webhook_token_action(list_id: string): Promise<Form
     }
     refresh();
     return { errors: [], message: 'Made a new URL. The old one no longer works.' };
+}
+
+/**
+ * Makes the list watch a table in the user's InvokeDB account. The key and the webhook secret are
+ * encrypted before they're saved and never given back: an empty box keeps the stored one. The
+ * key is tried on the table (one read) before anything is saved.
+ */
+export async function save_invokedb_source_action(
+    list_id: string,
+    _prev: FormState,
+    form: FormData
+): Promise<FormState> {
+    const user = await require_user();
+    // Never the key or the secret: they aren't given back to the browser, even after an error
+    const values = {
+        table: text(form, 'table'),
+        input_columns: text(form, 'input_columns'),
+        answer_columns: text(form, 'answer_columns')
+    };
+    let list: List | null;
+    try {
+        list = await get_list(list_id, user.id);
+    } catch (e) {
+        log_failure('save invokedb source', e);
+        return { errors: [SAVE_FAILED], values };
+    }
+    if (!list) return { errors: ['That list no longer exists.'], values };
+    const stored = list.source;
+    const checked = validate_source_form(
+        { ...values, key: text(form, 'key'), secret: text(form, 'secret') },
+        list.fields,
+        { key: !!stored?.key, secret: !!stored?.secret }
+    );
+    if (!checked.ok) return { errors: checked.errors, values };
+    const { table, input_columns, answer_columns, key, secret } = checked.value;
+
+    let crypto_key: Buffer;
+    try {
+        crypto_key = encryption_key();
+    } catch (e) {
+        log_failure('save invokedb source', e);
+        return {
+            errors: ['Keys cannot be stored: the app has no encryption key set up (DOCKET_ENCRYPTION_KEY).'],
+            values
+        };
+    }
+    let key_plain: string;
+    try {
+        key_plain = key ?? decrypt(stored?.key ?? '', crypto_key);
+    } catch (e) {
+        log_failure('save invokedb source', e);
+        return { errors: ['The stored API key could not be read. Paste it again.'], values };
+    }
+    const settings: SourceSettings = {
+        table,
+        input_columns,
+        answer_columns,
+        key: key ? encrypt(key, crypto_key) : (stored?.key ?? ''),
+        secret: secret ? encrypt(secret, crypto_key) : (stored?.secret ?? '')
+    };
+
+    // One read of the table with the key, so a wrong key or table shows up now, not on the first row
+    try {
+        await new InvokeDB({ key: key_plain }).call('POST', 'query', table, { limit: 1 });
+    } catch (e) {
+        log_failure('try the invokedb key', e);
+        const status = e instanceof InvokeDBError ? e.status : undefined;
+        return {
+            errors: [
+                status === 401 || status === 403
+                    ? `InvokeDB refused the API key (HTTP ${status}). Check it and that it can read and write "${table}".`
+                    : status === 404 || status === 400
+                      ? `InvokeDB has no table "${table}" for this key (HTTP ${status}). Check the name.`
+                      : `Could not read "${table}" in InvokeDB${status ? ` (HTTP ${status})` : ''}. Try again in a moment.`
+            ],
+            values
+        };
+    }
+
+    try {
+        await set_invokedb_source(list, settings);
+    } catch (e) {
+        log_failure('save invokedb source', e);
+        return { errors: [SAVE_FAILED], values };
+    }
+    refresh();
+    return {
+        errors: [],
+        message: stored
+            ? `Saved. The list watches "${table}".`
+            : `Saved. Now add the webhook in InvokeDB (below) so new rows of "${table}" arrive here.`,
+        values
+    };
+}
+
+/** Stops the list watching its InvokeDB table, and forgets the key and the secret. */
+export async function disconnect_invokedb_action(list_id: string): Promise<FormState> {
+    const user = await require_user();
+    try {
+        const list = await get_list(list_id, user.id);
+        if (!list) return { errors: ['That list no longer exists.'] };
+        await set_invokedb_source(list, null);
+    } catch (e) {
+        log_failure('disconnect invokedb', e);
+        return { errors: [SAVE_FAILED] };
+    }
+    refresh();
+    return {
+        errors: [],
+        message: 'Disconnected, and the key and secret are forgotten. Delete the webhook in InvokeDB too.'
+    };
 }
 
 export async function sign_out_action(): Promise<void> {

@@ -4,7 +4,9 @@ import { useActionState, useState } from 'react';
 import {
     add_items_action,
     create_list_action,
+    disconnect_invokedb_action,
     research_action,
+    save_invokedb_source_action,
     rotate_webhook_token_action,
     type FormState
 } from './actions';
@@ -162,6 +164,152 @@ export function WebhookPanel({
                     {pending ? 'Making…' : url ? 'Make a new URL (rotate the token)' : 'Make a webhook URL'}
                 </button>
             </form>
+        </div>
+    );
+}
+
+/**
+ * The settings of the InvokeDB table a list watches, and how to make the webhook in InvokeDB. It
+ * gets whether a key and a secret are stored, never them (they don't leave the server).
+ */
+export function InvokeDBPanel({
+    list_id,
+    url,
+    table,
+    input_columns,
+    answer_columns,
+    has_key,
+    has_secret,
+    field_names
+}: {
+    list_id: string;
+    /** The URL InvokeDB's webhook posts to. */
+    url: string;
+    table: string;
+    /** The item columns, comma-separated. */
+    input_columns: string;
+    /** The answer mapping, `field | column` lines. */
+    answer_columns: string;
+    has_key: boolean;
+    has_secret: boolean;
+    field_names: string[];
+}) {
+    const [state, action, pending] = useActionState(
+        save_invokedb_source_action.bind(null, list_id),
+        initial
+    );
+    const [off_state, disconnect, disconnecting] = useActionState(
+        disconnect_invokedb_action.bind(null, list_id),
+        initial
+    );
+    const connected = !!table;
+    const v = state.values;
+    return (
+        <div className="form">
+            <ol className="muted small steps">
+                <li>
+                    In InvokeDB, make an API key that can read and write the table, and fill in the form
+                    below.
+                </li>
+                <li>
+                    In InvokeDB, open the table → <strong>Webhooks</strong> and add a webhook with the
+                    URL below and the event <strong>row created</strong>. Docket can&apos;t make it for
+                    you: InvokeDB only lets a signed-in user manage webhooks.
+                </li>
+                <li>Paste that webhook&apos;s signing secret below and save.</li>
+            </ol>
+            <p className="muted small">
+                Each new row becomes an item and is researched. When it&apos;s done, the answers of
+                the mapped fields are written back into the row.
+            </p>
+            <div className="code-block">
+                <div className="code-block-head">
+                    <span>Webhook URL for InvokeDB</span>
+                    <CopyButton text={url} label="Copy the URL" />
+                </div>
+                <pre className="code">{url}</pre>
+            </div>
+            <form action={action} className="form">
+                <label className="field">
+                    Table
+                    <input name="table" required placeholder="leads" defaultValue={v?.table ?? table} />
+                </label>
+                <label className="field">
+                    <span>
+                        Columns that make the item <span className="hint">(comma-separated)</span>
+                    </span>
+                    <input
+                        name="input_columns"
+                        required
+                        placeholder="company, website"
+                        defaultValue={v?.input_columns ?? input_columns}
+                    />
+                </label>
+                <label className="field">
+                    <span>
+                        Write answers back <span className="hint">(optional), one per line:</span>{' '}
+                        <code>field | column</code>
+                    </span>
+                    <textarea
+                        name="answer_columns"
+                        rows={3}
+                        placeholder={
+                            field_names.length
+                                ? field_names
+                                      .slice(0, 3)
+                                      .map(f => `${f} | ${f}`)
+                                      .join('\n')
+                                : 'This list has no fields to write back.'
+                        }
+                        defaultValue={v?.answer_columns ?? answer_columns}
+                    />
+                    {field_names.length > 0 && (
+                        <span className="hint">Fields: {field_names.join(', ')}.</span>
+                    )}
+                </label>
+                <label className="field">
+                    <span>
+                        InvokeDB API key{' '}
+                        <span className="hint">{has_key ? '(set: leave empty to keep it, or paste a new one to replace it)' : ''}</span>
+                    </span>
+                    <input
+                        name="key"
+                        type="password"
+                        autoComplete="off"
+                        required={!has_key}
+                        placeholder={has_key ? 'Set' : 'Paste the key'}
+                    />
+                </label>
+                <label className="field">
+                    <span>
+                        Webhook signing secret{' '}
+                        <span className="hint">{has_secret ? '(set: leave empty to keep it, or paste a new one to replace it)' : ''}</span>
+                    </span>
+                    <input
+                        name="secret"
+                        type="password"
+                        autoComplete="off"
+                        required={!has_secret}
+                        placeholder={has_secret ? 'Set' : "Paste the webhook's secret"}
+                    />
+                </label>
+                <Feedback state={state} />
+                <button className="btn-primary" disabled={pending}>
+                    {pending ? 'Checking…' : connected ? 'Save' : 'Connect the table'}
+                </button>
+            </form>
+            {connected && (
+                <form
+                    action={disconnect}
+                    className="form"
+                    onSubmit={e => {
+                        if (!confirm('Stop watching the table and forget its key and secret?')) e.preventDefault();
+                    }}
+                >
+                    <Feedback state={off_state} />
+                    <button disabled={disconnecting}>{disconnecting ? 'Disconnecting…' : 'Disconnect'}</button>
+                </form>
+            )}
         </div>
     );
 }

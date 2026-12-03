@@ -75,6 +75,28 @@ an `Authorization: Bearer` header. A wrong or missing token is 401, a body too b
 safe: the same key on the same list within 24 hours gets the first response back and adds
 nothing. Lists made before the URL existed get one with "Make a webhook URL" on their page.
 
+## Watch an InvokeDB table
+
+A list can watch a table in the user's own InvokeDB account: each row added there becomes an
+item and is researched, and when it's done the answers of the mapped fields are written back into
+that row (`PUT /api/v1/update` with the user's key). Set it up on the list's page, under "Watch an
+InvokeDB table":
+
+1. Fill in the table name, the column(s) that make the item text, optionally `field | column`
+   lines for writing answers back, and an InvokeDB API key that can read and write the table. The
+   key is tried on the table before it's saved.
+2. In InvokeDB, open the table → **Webhooks** and add one with the URL shown
+   (`https://<host>/api/lists/<id>/invokedb`) and the event **row created**. Docket can't make it:
+   InvokeDB's webhook settings take a signed-in user, not an API key.
+3. Paste that webhook's signing secret into the form and save.
+
+The key and the secret are stored encrypted (AES-256-GCM with `DOCKET_ENCRYPTION_KEY`) and never
+sent back to the browser: the form only says they're set, and an empty box keeps them. Every
+delivery is checked against its `InvokeDB-Signature` (HMAC-SHA256, refused if more than 5 minutes
+off); `ping` and other events are answered 200 and ignored. A row that is already an item is never
+added twice, so InvokeDB delivering the same event again is safe. A failed write-back is shown on
+the item's page and doesn't fail the item.
+
 ## Set up sign-in
 
 People sign in with GitHub, and each list belongs to the user who made it: nobody else can see

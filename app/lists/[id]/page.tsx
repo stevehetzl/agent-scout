@@ -3,9 +3,10 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
-import { AddItemsForm, ResearchButton, WebhookPanel } from '../../forms';
+import { AddItemsForm, InvokeDBPanel, ResearchButton, WebhookPanel } from '../../forms';
 import { Empty, Loading, StatusCounts, StatusPill } from '../../ui';
 import { get_items, get_list, type Item } from '@/lib/data';
+import { invokedb_webhook_url, mapping_lines } from '@/lib/invokedb-source';
 import { count_by_status } from '@/lib/lists';
 import { console_session_url } from '@/lib/research-session';
 import { require_user } from '@/lib/session';
@@ -96,6 +97,26 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                     />
                 </section>
             </div>
+
+            <section className="section card" aria-labelledby="invokedb-heading">
+                <h2 id="invokedb-heading">Watch an InvokeDB table</h2>
+                <p className="card-sub">
+                    {list.source
+                        ? `Watching "${list.source.table}": new rows become items here.`
+                        : 'Rows added to a table in your InvokeDB account become items here.'}
+                </p>
+                {/* Only whether a key and a secret are stored: they never reach the browser */}
+                <InvokeDBPanel
+                    list_id={list.id}
+                    url={invokedb_webhook_url(origin, list.id)}
+                    table={list.source?.table ?? ''}
+                    input_columns={list.source?.input_columns.join(', ') ?? ''}
+                    answer_columns={mapping_lines(list.source?.answer_columns ?? {})}
+                    has_key={!!list.source?.key}
+                    has_secret={!!list.source?.secret}
+                    field_names={list.fields.map(f => f.name)}
+                />
+            </section>
         </>
     );
 }
