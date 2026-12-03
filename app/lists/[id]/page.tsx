@@ -9,6 +9,8 @@ import {
     FindItemsForm,
     InvokeDBPanel,
     ResearchButton,
+    RetryFailedButton,
+    RetryItemButton,
     Suggestions,
     WebhookPanel
 } from '../../forms';
@@ -44,6 +46,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     if (!list) notFound();
     const [items, discovery] = await Promise.all([get_items(list), get_latest_discovery(list)]);
     const waiting = items.filter(item => item.status === 'new').length;
+    const failed = items.filter(item => item.status === 'failed').length;
     const origin = request_origin(await headers());
     return (
         <>
@@ -97,6 +100,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                     </h2>
                 </div>
                 {waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />}
+                {failed > 0 && <RetryFailedButton list_id={list.id} failed={failed} />}
                 {items.length === 0 ? (
                     <Empty title="No items yet">
                         Add some below, one per line, or send them to the list&apos;s webhook URL.
@@ -225,6 +229,7 @@ function ItemRows({ items }: { items: Item[] }) {
                     </Link>
                     <span>
                         <StatusPill status={item.status} />
+                        {item.status === 'failed' && <RetryItemButton item_id={item.id} />}
                     </span>
                     {item.status === 'failed' ? (
                         <span className="row-summary is-error">

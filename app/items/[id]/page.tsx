@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
+import { RetryItemButton } from '../../forms';
 import { Empty, Loading, StatusPill } from '../../ui';
 import { get_findings, get_item } from '@/lib/data';
 import { console_session_url } from '@/lib/research-session';
@@ -60,7 +61,11 @@ async function ItemView({ params }: { params: Promise<{ id: string }> }) {
                             </a>
                         </p>
                     )}
+                    {item.status === 'failed' && <RetryItemButton item_id={item.id} />}
                 </div>
+            )}
+            {item.status === 'failed' && !item.error && !item.session_id && (
+                <RetryItemButton item_id={item.id} />
             )}
 
             {item.writeback_error && (

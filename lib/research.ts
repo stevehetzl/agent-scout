@@ -12,6 +12,7 @@ import {
 import { handle_discovery_session } from './discovery.ts';
 import type { InvokeDB } from './invokedb.ts';
 import {
+    add_costs,
     build_research_message,
     MAX_STARTS_PER_REQUEST,
     OUTCOME_EVENT_TYPES,
@@ -185,7 +186,9 @@ export async function handle_session_event(event: unknown, given: ResearchDeps =
     }
     const outcome = session_outcome(session, events);
     if (outcome.kind === 'pending') return 'pending';
-    const cost = outcome.cost_usd === null ? {} : { cost_usd: outcome.cost_usd };
+    // A retried item keeps the cost of its failed attempts (lib/retry.ts): this session's is added
+    const cost =
+        outcome.cost_usd === null ? {} : { cost_usd: add_costs(item.cost_usd, outcome.cost_usd) };
     if (outcome.kind === 'failed') {
         await update_item(
             item,

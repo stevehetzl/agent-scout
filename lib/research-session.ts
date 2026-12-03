@@ -114,9 +114,9 @@ export type SpendRow = {
 
 /**
  * What research has spent this calendar month (UTC), counting what it may still spend: the cost of
- * every item and discovery that finished this month, plus a full session budget for every item
- * still `researching` and every discovery still `finding` (its session may spend up to that before
- * the webhook reports its cost).
+ * every item and discovery that finished (or was retried) this month, plus a full session budget
+ * for every item still `researching` and every discovery still `finding` (its session may spend up
+ * to that before the webhook reports its cost).
  */
 export function month_spend_usd(
     rows: SpendRow[],
@@ -130,9 +130,15 @@ export function month_spend_usd(
         const discovery = row.kind === 'discovery';
         if (!discovery && row.status === 'researching') spent += item_budget_usd;
         else if (discovery && row.status === 'finding') spent += discovery_budget_usd;
-        else if (row.cost_usd !== null && row.updated_at.slice(0, 7) === month) spent += row.cost_usd;
+        // Any status: a retried item still holds what its failed attempts cost (lib/retry.ts)
+        if (row.cost_usd !== null && row.updated_at.slice(0, 7) === month) spent += row.cost_usd;
     }
     return spent;
+}
+
+/** An item's earlier cost plus a session's, in whole cents so the sum doesn't drift. */
+export function add_costs(earlier: number | null, now: number): number {
+    return Math.round(((earlier ?? 0) + now) * 100) / 100;
 }
 
 /** How many of `wanted` sessions may start without the month's spend passing the cap. */
