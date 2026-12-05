@@ -11,6 +11,7 @@ import {
     ResearchButton,
     RetryFailedButton,
     RetryItemButton,
+    RunnerSwitch,
     Suggestions,
     WebhookPanel
 } from '../../forms';
@@ -60,6 +61,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
     // The demo is read only: none of the controls that write or start research or a search, and
     // no refreshing (its `researching` items are sample data that never finish)
     const demo = !!user.demo;
+    const can_manage = can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS);
     return (
         <>
             <AutoRefresh active={!demo && is_busy(items, discovery)} />
@@ -99,7 +101,7 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
             </section>
 
             {/* Finding items runs on the app's key, so only for the logins in DOCKET_MANAGED_LOGINS */}
-            {!demo && can_use_managed(user.login, process.env.DOCKET_MANAGED_LOGINS) && (
+            {!demo && can_manage && (
                 <section className="section card" aria-labelledby="find-heading">
                     <h2 id="find-heading">Find items</h2>
                     <p className="card-sub">
@@ -123,9 +125,17 @@ async function ListView({ params }: { params: Promise<{ id: string }> }) {
                             <Link href="/settings">Runner tokens</Link>
                         </p>
                     )
+                ) : !demo && !can_manage ? (
+                    // A list made before runners existed reads as managed, but the app's key
+                    // researches only the lists of the logins in DOCKET_MANAGED_LOGINS
+                    <p className="callout callout-info" role="status">
+                        This list can&apos;t be researched with the app&apos;s key (only the owner&apos;s
+                        lists can). Switch it to your own runner to research its items.
+                    </p>
                 ) : (
                     !demo && waiting > 0 && <ResearchButton list_id={list.id} waiting={waiting} />
                 )}
+                {!demo && <RunnerSwitch list_id={list.id} runner={list.runner} can_manage={can_manage} />}
                 {!demo && failed > 0 && <RetryFailedButton list_id={list.id} failed={failed} />}
                 {items.length === 0 ? (
                     <Empty title="No items yet">

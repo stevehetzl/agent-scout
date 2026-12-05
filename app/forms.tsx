@@ -17,6 +17,7 @@ import {
     revoke_runner_token_action,
     save_invokedb_source_action,
     rotate_webhook_token_action,
+    switch_runner_action,
     type FormState
 } from './actions';
 import { DEFAULT_DISCOVERY_COUNT, MAX_DISCOVERY_COUNT, MAX_REQUEST } from '@/lib/discovery-session';
@@ -160,6 +161,42 @@ export function NewListForm({ can_manage }: { can_manage: boolean }) {
             <button className="btn-primary" disabled={pending}>
                 {pending ? 'Making…' : 'Make the list'}
             </button>
+        </form>
+    );
+}
+
+/**
+ * Switches a list between Docket (Managed Agents) and its owner's runner. `can_manage` is whether
+ * the user may have the app's key research it (DOCKET_MANAGED_LOGINS): without it, the only switch
+ * offered is to their runner, and the server refuses `managed` too.
+ */
+export function RunnerSwitch({
+    list_id,
+    runner,
+    can_manage
+}: {
+    list_id: string;
+    runner: 'managed' | 'local';
+    can_manage: boolean;
+}) {
+    const [state, action, pending] = useActionState(switch_runner_action.bind(null, list_id), initial);
+    const to = runner === 'local' ? 'managed' : 'local';
+    if (to === 'managed' && !can_manage) return null;
+    return (
+        <form action={action} className="research">
+            <input type="hidden" name="runner" value={to} />
+            <div className="research-bar">
+                <p className="small muted">
+                    {to === 'local'
+                        ? 'Switch to your own runner: waiting items are queued for it.'
+                        : "Switch to Docket (the app's key): waiting items wait for Research."}{' '}
+                    Items being researched finish where they started.
+                </p>
+                <button disabled={pending}>
+                    {pending ? 'Switching…' : to === 'local' ? 'Use my runner' : 'Use Docket'}
+                </button>
+            </div>
+            <Feedback state={state} />
         </form>
     );
 }

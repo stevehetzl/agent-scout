@@ -22,6 +22,7 @@ import { edit_list } from '../lib/list-edit.ts';
 import { handle_list_webhook } from '../lib/list-webhook.ts';
 import { handle_session_event, start_next_batch, start_research, type ResearchClient } from '../lib/research.ts';
 import { retry_failed_items, retry_item } from '../lib/retry.ts';
+import { switch_runner } from '../lib/runner-switch.ts';
 import { new_webhook_token } from '../lib/webhook.ts';
 import { write_back } from '../lib/write-back.ts';
 
@@ -246,6 +247,7 @@ test('every server action but signing out refuses a demo session before anything
             retry_item_action: () => actions.retry_item_action(DEMO_ITEM_FAILED),
             retry_failed_action: () => actions.retry_failed_action(id),
             rotate_webhook_token_action: () => actions.rotate_webhook_token_action(id),
+            switch_runner_action: () => actions.switch_runner_action(id, prev, form),
             save_invokedb_source_action: () => actions.save_invokedb_source_action(id, prev, form),
             disconnect_invokedb_action: () => actions.disconnect_invokedb_action(id),
             create_runner_token_action: () => actions.create_runner_token_action(prev, form),
@@ -337,12 +339,15 @@ test('no search starts on a demo list, and its suggestions are never added', asy
     assert.deepEqual(db.writes, []);
 });
 
-test('a demo list is not edited and its failed items are not retried', async () => {
+test('a demo list is not edited, switched, or its failed items retried', async () => {
     const db = demo_db();
     const client = no_anthropic();
     assert.equal((await edit_list(DEMO_LIST, DEMO_USER, { name: 'X', brief: 'y', fields: '' }, db)).ok, false);
     assert.equal((await retry_item(DEMO_ITEM_FAILED, DEMO_USER, { client, db, env: ENV })).ok, false);
     assert.equal((await retry_failed_items(DEMO_LIST, DEMO_USER, { client, db, env: ENV })).ok, false);
+    const demo = { id: DEMO_USER, login: 'demo' };
+    assert.equal((await switch_runner(DEMO_LIST, demo, 'local', undefined, db)).ok, false);
+    assert.equal((await switch_runner(DEMO_LIST, demo, 'managed', 'demo', db)).ok, false);
     assert.deepEqual(client.calls, []);
     assert.deepEqual(db.writes, []);
 });
