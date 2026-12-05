@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // `server-only` resolves to its empty module here (the test script runs with react-server)
-import { add_items, add_source_items, create_list, delete_runner_token } from '../lib/data.ts';
+import {
+    add_items,
+    add_source_items,
+    create_list,
+    delete_runner_token,
+    requeue_stale_claims
+} from '../lib/data.ts';
 import type { InvokeDB, QueryOptions, Row } from '../lib/invokedb.ts';
 import { RESEARCH_SYSTEM_PROMPT } from '../lib/research-agent.ts';
 import { handle_claim, handle_result } from '../lib/runner-api.ts';
@@ -279,6 +285,25 @@ test('a claim with no result for 30 minutes goes back to queued and is claimed a
     assert.equal(item(db, A2).status, 'researching');
     // The old claim's late result is still accepted (the item is the same user's and researching)
     assert.equal((await result(db, { item_id: A1, text: RESULT_TEXT })).status, 200);
+});
+
+test('a late result for a stale claim put back on a list switched to managed is refused', async () => {
+    const db = setup();
+    await claim(db, 1);
+    assert.equal(item(db, A1).status, 'researching');
+    db.tables.docket_lists.find(r => r._id === ALICE_LOCAL)!.runner = 'managed';
+    // Research on the list puts the stale claim back to `new` (lib/research.ts start_next_batch)
+    const moved = await requeue_stale_claims({ id: ALICE_LOCAL }, 'new', NOW + STALE_CLAIM_MS + 1000, db);
+    assert.equal(moved, 1);
+    assert.equal(item(db, A1).status, 'new');
+    assert.equal(item(db, A1).session_id, '');
+    assert.equal(item(db, A1).claimed_at, '');
+    const late = await result(db, { item_id: A1, text: RESULT_TEXT });
+    assert.equal(late.status, 409);
+    assert.equal(item(db, A1).status, 'new');
+    assert.equal(db.tables.docket_findings.length, 0);
+    // Still refused as missing for another user's runner
+    assert.equal((await result(db, { item_id: A1, text: RESULT_TEXT }, BOB_TOKEN)).status, 404);
 });
 
 test("a managed session's researching item is never put back by a runner's claim", async () => {

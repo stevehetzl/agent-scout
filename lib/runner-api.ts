@@ -7,10 +7,10 @@ import {
     get_items_with_status,
     get_runner_lists,
     get_user_login,
+    requeue_stale_claims,
     touch_runner_token,
     update_item,
     type Item,
-    type List,
     type RunnerToken
 } from './data.ts';
 import { is_row_id } from './ids.ts';
@@ -23,7 +23,6 @@ import {
     claim_count,
     count_request,
     hash_runner_token,
-    is_stale_claim,
     looks_like_runner_token,
     MAX_RUNNER_BODY_BYTES,
     parse_result_body,
@@ -152,19 +151,6 @@ async function read_json(
 }
 
 /**
- * Puts the list's items a runner claimed and never answered for STALE_CLAIM_MS back to `queued`,
- * so they're claimed again. Only items a runner claimed (never a managed session's).
- */
-async function requeue_stale(list: List, store: InvokeDB, now: number): Promise<void> {
-    const researching = await get_items_with_status(list, 'researching', store);
-    for (const item of researching) {
-        if (!item.session_id.startsWith(RUNNER_CLAIM_PREFIX)) continue;
-        if (!is_stale_claim(item.claimed_at, now)) continue;
-        await update_item(item, { status: 'queued', session_id: '', claimed_at: '' }, store);
-    }
-}
-
-/**
  * Claims a `queued` item: writes `researching` with a claim id of its own and `claimed_at`, then
  * reads it again. Of two claims racing, only the one whose claim id is still there goes on (the
  * same read-write-read as lib/research.ts: InvokeDB has no conditional update).
@@ -201,7 +187,8 @@ export async function handle_claim(request: Request, deps: RunnerDeps = {}): Pro
         const lists = await get_runner_lists(auth.token.user_id, store);
         for (const list of lists) {
             if (items.length >= n) break;
-            await requeue_stale(list, store, now);
+            // Claims that ran out go back to `queued` first, to be claimed again
+            await requeue_stale_claims(list, 'queued', now, store);
             for (const item of await get_items_with_status(list, 'queued', store)) {
                 if (items.length >= n) break;
                 if (!(await claim_item(item, store, now))) continue;
@@ -245,12 +232,14 @@ export async function handle_result(request: Request, deps: RunnerDeps = {}): Pr
         const found = await get_item_for_research(parsed.value.item_id, store);
         // Another user's item, or one of a list a runner doesn't research, is refused as missing.
         // An item a runner claimed before its list was switched to `managed` (lib/runner-switch.ts)
-        // still takes the result: it would stay `researching` otherwise.
+        // still takes the result: it would stay `researching` otherwise. Once that claim ran out and
+        // the item went back to `new` for Research (lib/research.ts start_next_batch), its late
+        // result is refused as an expired claim (409 below), like one on a `local` list.
         const claimed = found?.item.session_id.startsWith(RUNNER_CLAIM_PREFIX) ?? false;
         if (
             !found?.list ||
             !owns(auth.token.user_id, found.list) ||
-            (found.list.runner !== 'local' && !claimed)
+            (found.list.runner !== 'local' && !claimed && found.item.status !== 'new')
         ) {
             return NO_SUCH_ITEM;
         }

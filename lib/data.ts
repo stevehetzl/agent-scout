@@ -16,7 +16,7 @@ import {
 import { discovery_status, parse_suggestions, type DiscoveryStatus } from './discovery-session.ts';
 import type { Candidate, Finding as ResultFinding } from './findings.ts';
 import type { SpendRow } from './research-session.ts';
-import { list_runner, RUNNER_CLAIM_PREFIX, type ListRunner } from './runner.ts';
+import { is_stale_claim, list_runner, RUNNER_CLAIM_PREFIX, type ListRunner } from './runner.ts';
 import { TABLE } from './schema.ts';
 import { new_webhook_token } from './webhook.ts';
 
@@ -434,6 +434,28 @@ export async function get_new_items(
     client: InvokeDB = db()
 ): Promise<Item[]> {
     return (await get_items_with_status(list, 'new', client)).slice(0, limit);
+}
+
+/**
+ * Puts the list's items a runner claimed and never answered for STALE_CLAIM_MS back to `to`
+ * (`queued` on a `local` list, for its runner to claim again; `new` on a list switched to
+ * `managed`, for Research), with the claim cleared. Only a runner's claims (`runner:`), never a
+ * managed session's. Returns how many went back.
+ */
+export async function requeue_stale_claims(
+    list: Pick<List, 'id'>,
+    to: 'queued' | 'new',
+    now: number,
+    client: InvokeDB = db()
+): Promise<number> {
+    let moved = 0;
+    for (const item of await get_items_with_status(list, 'researching', client)) {
+        if (!item.session_id.startsWith(RUNNER_CLAIM_PREFIX)) continue;
+        if (!is_stale_claim(item.claimed_at, now)) continue;
+        await update_item(item, { status: to, session_id: '', claimed_at: '' }, client);
+        moved++;
+    }
+    return moved;
 }
 
 /** A list's items with a status, oldest first. */

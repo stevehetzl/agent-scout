@@ -6,6 +6,7 @@ import {
     get_new_items,
     get_user_login,
     replace_findings,
+    requeue_stale_claims,
     update_item,
     type Item,
     type List
@@ -133,6 +134,9 @@ export async function start_next_batch(
     // The app's key researches only the lists of the logins in DOCKET_MANAGED_LOGINS
     const env = given.env ?? process.env;
     const store = given.db ?? db();
+    // Items a runner claimed before the list was switched to `managed` (lib/runner-switch.ts) and
+    // never answered for: no runner claims from this list any more, so they come back here as `new`
+    await requeue_stale_claims(list, 'new', (given.now ?? Date.now)(), store);
     const login = await get_user_login(list.user_id, store);
     if (!can_use_managed(login, env.DOCKET_MANAGED_LOGINS)) {
         const waiting = (await get_new_items(list, MAX_STARTS_PER_REQUEST + 1, store)).length;

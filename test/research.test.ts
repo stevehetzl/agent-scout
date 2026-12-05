@@ -333,6 +333,50 @@ test("a local list's items are never started on Managed Agents, even the owner's
     assert.equal(db.writes, 0);
 });
 
+test("a runner's stale claim on a list switched to managed goes back to new and is researched", async () => {
+    const NOW = Date.parse('2026-12-03T12:00:00Z');
+    const ago = (ms: number) => new Date(NOW - ms).toISOString();
+    const db = fake_db({
+        docket_lists: [{ ...LIST, runner: 'managed' }],
+        docket_items: [
+            // Claimed by a runner 31 minutes ago and never answered
+            { _id: 'R1', list_id: 'L1', input: 'a', status: 'researching', session_id: 'runner:x', claimed_at: ago(31 * 60_000), created_at: '1' },
+            // Claimed 10 minutes ago: the runner may still answer
+            { _id: 'R2', list_id: 'L1', input: 'b', status: 'researching', session_id: 'runner:y', claimed_at: ago(10 * 60_000), created_at: '2' },
+            // A managed session's, however old: never put back
+            { _id: 'S1', list_id: 'L1', input: 'c', status: 'researching', session_id: 'sesn_1', claimed_at: '', created_at: '3' }
+        ],
+        docket_findings: []
+    });
+    const client = fake_client();
+    const result = await start_next_batch(MANAGED, { client, db, env, now: () => NOW });
+    assert.deepEqual(result, { started: 1, waiting: 0, capped: false });
+    assert.deepEqual(client.created.map(c => c.metadata), [{ item_id: 'R1' }]);
+    const row = (id: string) => db.tables.docket_items.find(r => r._id === id)!;
+    assert.equal(row('R1').status, 'researching');
+    assert.equal(row('R1').session_id, 'sesn_1');
+    assert.equal(row('R1').claimed_at, '');
+    assert.equal(row('R2').session_id, 'runner:y');
+    assert.equal(row('S1').session_id, 'sesn_1');
+});
+
+test("a runner's stale claim goes back to new even when nothing can start", async () => {
+    const db = fake_db({
+        docket_users: [{ _id: 'alice', login: 'alice' }],
+        docket_lists: [{ ...LIST, runner: 'managed' }],
+        docket_items: [
+            { _id: 'R1', list_id: 'L1', input: 'a', status: 'researching', session_id: 'runner:x', claimed_at: '', created_at: '1' }
+        ]
+    });
+    const client = fake_client();
+    const result = await start_next_batch(MANAGED, { client, db, env: { ...env, DOCKET_MANAGED_LOGINS: '' } });
+    assert.deepEqual(result, { started: 0, waiting: 1, capped: false, not_allowed: true });
+    assert.equal(client.created.length, 0);
+    const [row] = db.tables.docket_items;
+    assert.equal(row.status, 'new');
+    assert.equal(row.session_id, '');
+});
+
 test('two requests starting the same item at once make one session', async () => {
     const db = one_item('new', { session_id: '' });
     const client = fake_client();
