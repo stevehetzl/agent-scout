@@ -206,6 +206,21 @@ test("a result for someone else's item, or a managed list's, is refused", async 
     assert.equal((await result(db, { item_id: 'nope', text: 'x' })).status, 404);
 });
 
+test('an item claimed before its list was switched to managed still takes its result', async () => {
+    const db = setup();
+    await claim(db, 1);
+    assert.equal(item(db, A1).status, 'researching');
+    db.tables.docket_lists.find(r => r._id === ALICE_LOCAL)!.runner = 'managed';
+    // The list is no longer the runner's: nothing more is claimed from it
+    assert.deepEqual((await claim(db, 3)).body, { items: [] });
+    assert.deepEqual((await result(db, { item_id: A1, text: RESULT_TEXT })).body, { status: 'done' });
+    assert.equal(item(db, A1).status, 'done');
+    // Bob's runner still can't answer for it
+    item(db, A2).status = 'researching';
+    item(db, A2).session_id = 'runner:x';
+    assert.equal((await result(db, { item_id: A2, text: RESULT_TEXT }, BOB_TOKEN)).status, 404);
+});
+
 test('a result is saved like a managed one, and a duplicate saves nothing twice', async () => {
     const db = setup();
     await claim(db, 1);

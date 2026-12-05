@@ -243,8 +243,15 @@ export async function handle_result(request: Request, deps: RunnerDeps = {}): Pr
 
     try {
         const found = await get_item_for_research(parsed.value.item_id, store);
-        // Another user's item, or one of a list a runner doesn't research, is refused as missing
-        if (!found?.list || !owns(auth.token.user_id, found.list) || found.list.runner !== 'local') {
+        // Another user's item, or one of a list a runner doesn't research, is refused as missing.
+        // An item a runner claimed before its list was switched to `managed` (lib/runner-switch.ts)
+        // still takes the result: it would stay `researching` otherwise.
+        const claimed = found?.item.session_id.startsWith(RUNNER_CLAIM_PREFIX) ?? false;
+        if (
+            !found?.list ||
+            !owns(auth.token.user_id, found.list) ||
+            (found.list.runner !== 'local' && !claimed)
+        ) {
             return NO_SUCH_ITEM;
         }
         const { item } = found;

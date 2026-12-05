@@ -293,6 +293,39 @@ export async function update_list(
     ]);
 }
 
+/** Changes how a list's items are researched (the list from get_list); the caller checks the choice. */
+export async function set_list_runner(
+    list: Pick<List, 'id'>,
+    runner: ListRunner,
+    client: InvokeDB = db()
+): Promise<void> {
+    await client.update(TABLE.lists, [{ _id: list.id, runner }]);
+}
+
+/**
+ * Moves a list's items (the list from get_list) from one status to another, in one write; how
+ * many moved. Only the status and updated_at change.
+ */
+export async function move_items_status(
+    list: Pick<List, 'id'>,
+    from: ItemStatus,
+    to: ItemStatus,
+    client: InvokeDB = db()
+): Promise<number> {
+    const items = await get_items_with_status(list, from, client);
+    if (!items.length) return 0;
+    const now = new Date().toISOString();
+    try {
+        await client.update(
+            TABLE.items,
+            items.map(item => ({ _id: item.id, status: to, updated_at: now }))
+        );
+    } finally {
+        await mark_items_changed(list.id, client);
+    }
+    return items.length;
+}
+
 /** A list's items (the list from get_list), newest first. */
 export async function get_items(list: Pick<List, 'id'>, client: InvokeDB = db()): Promise<Item[]> {
     const rows = await client.query_all(TABLE.items, {

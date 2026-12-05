@@ -32,6 +32,7 @@ import {
     new_runner_token,
     token_name
 } from '@/lib/runner';
+import { switch_runner } from '@/lib/runner-switch';
 import { end_session, require_writer } from '@/lib/session';
 import { new_webhook_token } from '@/lib/webhook';
 
@@ -333,7 +334,7 @@ async function research_next(list: List): Promise<string> {
         if (not_allowed) {
             return waiting > 0
                 ? "This list can't be researched with the app's key (only the owner's lists can). " +
-                      'Make a list researched by your own runner instead.'
+                      'Switch it to your own runner to research its items.'
                 : '';
         }
         const parts = [];
@@ -414,6 +415,45 @@ export async function retry_item_action(item_id: string): Promise<FormState> {
 export async function retry_failed_action(list_id: string): Promise<FormState> {
     const user = await require_writer();
     return retry('retry failed items', () => retry_failed_items(list_id, user.id));
+}
+
+/**
+ * Switches the list between Managed Agents and its owner's runner (the form's `runner`): its
+ * waiting items follow. Only a login in DOCKET_MANAGED_LOGINS may switch to `managed`.
+ */
+export async function switch_runner_action(
+    list_id: string,
+    _prev: FormState,
+    form: FormData
+): Promise<FormState> {
+    const user = await require_writer();
+    let result;
+    try {
+        result = await switch_runner(list_id, user, text(form, 'runner'), process.env.DOCKET_MANAGED_LOGINS);
+    } catch (e) {
+        log_failure('switch runner', e);
+        // The switch may have been saved part-way: the page shows where it stands
+        refresh();
+        return { errors: [SAVE_FAILED] };
+    }
+    if (!result.ok) return { errors: result.errors };
+    refresh();
+    const { runner, moved } = result;
+    const items = `${moved} waiting item${moved === 1 ? '' : 's'}`;
+    if (runner === 'local') {
+        return {
+            errors: [],
+            message: moved
+                ? `Your runner researches this list now: ${items} queued for it.`
+                : 'Your runner researches this list now.'
+        };
+    }
+    return {
+        errors: [],
+        message: moved
+            ? `Docket researches this list now: ${items} wait for Research.`
+            : 'Docket researches this list now.'
+    };
 }
 
 /** Gives the list a new webhook token (or its first one): the old URL stops working at once. */
